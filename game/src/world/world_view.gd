@@ -1,0 +1,408 @@
+class_name WorldView
+extends Node3D
+## The 3D world of the open company: building, people, land and camera. In
+## building mode it shows a draft instead, and sends every change through
+## the commands in Campus.
+
+signal picked(what: Dictionary) ## {kind: person | item | room | land | "", id}
+signal hovered(text: String)
+signal levelled ## another floor is in view
+
+const SHOWN_HOUR := 13.5 # at normal speed and faster, days are too short to watch: it stays a working day
+
+var building: Building
+var crowd: Crowd
+var around: Surroundings
+var rig: Rig
+var builder: Builder
+var active := false
+var demo := false # behind the title: turns slowly, and nobody can click
+var chosen := {"kind": "", "id": 0}
+var hour := 10.0
+var place := 0 # which building: 0 is the office, any other number a data centre
+var level := 0 # the floor in view; one above the highest shows the roof
+var _key := ""
+var _company := ""
+var _campus := {} # the finished building, not the draft
+var _mark: MeshInstance3D
+var _label: Label3D
+var _slow := 0.0
+var covered := false # a dialog lies over the view
+const EDGE := 4.0
+var _mode := "" # what a held button does with the view: turn, pull or nothing
+var _button := 0
+var _device := 0
+var _down := Vector2.ZERO
+var _moved := false
+var _last := Vector2.ZERO # where the pointer was, while a button moves the view
+var _mouse := Vector2(100, 100)
+var _inside := false
+var _waited := 0.0
+var _lamp := 0.0
+
+func _init() -> void:
+	around = Surroundings.new()
+	building = Building.new()
+	crowd = Crowd.new()
+	rig = Rig.new()
+	builder = Builder.new()
+	for n in [around, building, crowd, rig, builder]:
+		add_child(n)
+	builder.view = self
+	_mark = MeshInstance3D.new()
+	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_mark)
+	_label = Label3D.new()
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.no_depth_test = true
+	_label.fixed_size = true
+	_label.pixel_size = 0.00055
+	_label.font_size = 30
+	_label.outline_size = 12
+	_label.outline_modulate = Color(0.04, 0.07, 0.11, 0.9)
+	_label.render_priority = 5
+	add_child(_label)
+
+## Shows a company; the building is only made again when it has changed.
+func sync(w: Dictionary) -> void:
+	if builder.on:
+		return
+	if place != 0 and Centre.plan(w, place).is_empty():
+		place = 0
+	var c := Centre.plan(w, place)
+	_campus = c
+	var key := "%s %s %s" % [w.co.name, w.co.founded, hash(c.rooms) ^ hash(c.items.map(func(i): return [i.id, i.x, i.z, i.rot, i.floor])) ^ hash(c.holes) ^ hash(c.walls) ^ hash(c.land)]
+	key += " %d" % place
+	if key != _key:
+		var company := "%s %s %d" % [w.co.name, w.co.founded, place]
+		var fresh := _company != company # another company; after building work the view stays where it is
+		_company = company
+		_key = key
+		if fresh:
+			level = 0
+		level = mini(level, highest())
+		_apply_level()
+		if fresh:
+			crowd.clear()
+			building._state = {} # numbers of furniture count from one in every building
+		crowd.place = place
+		around.show_land(c)
+		building.show_campus(c)
+		crowd.show_campus(w, c, Paths.new(c))
+		if fresh:
+			rig.look_at_land(c)
+		rig.limits = Rect2(Campus.bounds(c)).grow(12.0)
+		mark()
+	crowd.world = w
+	crowd.refresh()
+	_racks(w)
+
+## The highest floor that can be shown: the roof, or while building the next floor that may be built.
+func highest() -> int:
+	if builder.on:
+		return mini(Campus.floors(builder.draft), int(Build.FLOORS[mini(int(Game.w.co.stage), Build.FLOORS.size() - 1)]) - 1)
+	return Campus.floors(_campus) if _campus else 0
+
+func on_roof() -> bool:
+	return building.roofed
+
+func _apply_level() -> void:
+	var c: Dictionary = builder.draft if builder.on else _campus
+	var top := Campus.floors(c) if c else 1
+	building.level = level
+	building.roofed = not builder.on and level >= top
+	crowd.level = level
+	around.level = level
+	rig.height = mini(level, top) * Building.STOREY - (Building.STOREY if building.roofed and top > 0 else 0.0)
+
+func set_level(n: int) -> void:
+	n = clampi(n, 0, highest())
+	if n == level:
+		return
+	level = n
+	_apply_level()
+	if builder.on:
+		builder.floor_changed()
+	else:
+		building.refresh()
+		for id in crowd.people:
+			crowd._draw(crowd.people[id], 0.001, 1.0)
+	if chosen.kind != "" and _floor_of(chosen.kind, chosen.id) != level:
+		chosen = {"kind": "", "id": 0}
+	mark()
+	levelled.emit()
+
+## Where something is, or -1.
+func _floor_of(kind: String, id: int) -> int:
+	var c: Dictionary = builder.draft if builder.on else building.campus
+	match kind:
+		"person": return crowd.floor_of(id)
+		"item": return int(Campus.item(c, id).get("floor", -1))
+		"room": return int(Campus.room(c, id).get("floor", -1))
+	return -1
+
+func forget() -> void:
+	_key = ""
+	_company = ""
+	place = 0
+	level = 0
+	crowd.clear()
+	choose("", 0)
+
+## The building in view: the plan while building, otherwise what stands there.
+func shown() -> Dictionary:
+	return builder.draft if builder.on else _campus
+
+## Goes to another building of the company.
+func visit(to: int) -> void:
+	if to == place or builder.on:
+		return
+	choose("", 0)
+	place = to
+	sync(Game.w)
+	levelled.emit()
+
+## Racks light up for the cards that stand in them.
+func _racks(w: Dictionary) -> void:
+	var cards: int = Centre.placed(w).get(place, 0)
+	var works := Rnd.training_wanted(w)
+	var hosts: bool = not w.deployments.is_empty()
+	var k := 0
+	for i in _campus.items:
+		if i.kind in ["locker", "rack", "pod"]:
+			var most := Build.RACK_CARDS * int(Build.ITEMS[i.kind].get("load", 1))
+			var here := clampi(cards, 0, most)
+			cards -= here
+			building.set_state(int(i.id), here / float(most), 0.0 if here == 0 else (1.0 if works and (k % 3 != 0 or not hosts) else (0.5 if hosts else 0.0)))
+			k += 1
+		elif i.kind in ["console", "videowall"]:
+			building.set_state(int(i.id), 1.0)
+
+func set_active(on: bool) -> void:
+	active = on
+	_let_go()
+	visible = on
+	set_process(on)
+	get_viewport().disable_3d = not on
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.1)
+	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	rig.step(delta, not typing and not covered, _edge(delta))
+	var speed: int = 2 if demo else Game.speed
+	if demo:
+		rig.yaw += delta * 0.035
+	if speed == 1: # one day in a little more than a minute; the night passes quickly
+		hour += delta * (11.0 / 62.0 if hour >= 7.5 and hour < 19.0 else 13.0 / 13.0)
+		hour = fmod(hour, 24.0)
+	elif speed > 1:
+		hour = move_toward(hour, SHOWN_HOUR, delta * 4.0) if hour < 9.0 or hour > 17.0 else 9.0 + fmod(hour - 9.0 + delta * 0.05, 8.0)
+	around.hour(hour)
+	crowd.hour = hour
+	if speed > 0 and not builder.on and Game.settings.motion:
+		crowd.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], rig.camera.global_position)
+		building.swing(crowd.spots(), crowd.riders(), delta)
+		for i in building.campus.get("items", []):
+			if i.kind in ["desk", "boss"]:
+				building.set_state(int(i.id), 1.0 if crowd.lit.get(int(i.user), 0) == int(i.id) else 0.0)
+	_follow()
+
+# ---------- pointing and choosing ----------
+
+func choose(kind: String, id: int) -> void:
+	var f := _floor_of(kind, id)
+	if f >= 0 and f != level and (kind != "person" or crowd.people[id].here):
+		chosen = {"kind": "", "id": 0}
+		set_level(f)
+	chosen = {"kind": kind, "id": id}
+	mark()
+	if kind == "person" and crowd.people.has(id) and is_inside_tree():
+		# somebody behind a panel comes into view
+		var at := rig.camera.unproject_position(crowd.people[id].node.position + Vector3(0, 1.8, 0))
+		var size := get_viewport().get_visible_rect().size
+		if not Rect2(230, 76, size.x - 250, size.y - 160).has_point(at) or (at.x < 560 and at.y < 290) or (at.x > size.x - 420 and at.y < 440):
+			rig.focus(crowd.people[id].node.position)
+	picked.emit(chosen)
+
+## The outline of what is chosen.
+func mark() -> void:
+	_mark.mesh = null
+	_mark.position = Vector3(0, level * Building.STOREY, 0)
+	_label.text = ""
+	var c: Dictionary = builder.draft if builder.on else building.campus
+	if c.is_empty():
+		return
+	var m := Mold.new()
+	m.on("film")
+	match chosen.kind:
+		"room":
+			var r := Campus.room(c, chosen.id)
+			if r.is_empty():
+				return
+			for cell in r.cells:
+				m.quad([Vector3(cell.x, 0.05, cell.z), Vector3(cell.x + 1, 0.05, cell.z), Vector3(cell.x + 1, 0.05, cell.z + 1), Vector3(cell.x, 0.05, cell.z + 1)], [Vector3.UP], Color.WHITE)
+			_mark.mesh = m.mesh({"film": Mats.film(Color(1.0, 0.48, 0.1, 0.3))})
+			var b := Campus.box_of(r)
+			_label.text = Campus.label(c, r)
+			_label.position = Vector3(b.get_center().x, 3.3 + level * Building.STOREY, b.get_center().y)
+		"item":
+			var i := Campus.item(c, chosen.id)
+			if i.is_empty():
+				return
+			ring(m, Rect2(Vector2(i.x, i.z), Vector2(Campus.size_of(i.kind, i.rot))), 0.07)
+			_mark.mesh = m.mesh({"film": Mats.film(Color(1.0, 0.52, 0.12, 0.95))})
+
+static func ring(m: Mold, r: Rect2, w: float, y := 0.07) -> void:
+	for q in [Rect2(r.position, Vector2(r.size.x, w)), Rect2(r.position.x, r.end.y - w, r.size.x, w), Rect2(r.position, Vector2(w, r.size.y)), Rect2(r.end.x - w, r.position.y, w, r.size.y)]:
+		m.quad([Vector3(q.position.x, y, q.position.y), Vector3(q.end.x, y, q.position.y), Vector3(q.end.x, y, q.end.y), Vector3(q.position.x, y, q.end.y)], [Vector3.UP], Color.WHITE)
+
+func _follow() -> void:
+	if chosen.kind != "person" or not crowd.people.has(chosen.id):
+		return
+	var p: Dictionary = crowd.people[chosen.id]
+	if not p.node.visible:
+		_label.text = ""
+		_mark.mesh = null
+		return
+	if _mark.mesh == null:
+		var m := Mold.new()
+		m.on("film")
+		for k in 28:
+			var a := TAU * k / 28.0
+			var b := TAU * (k + 1) / 28.0
+			m.quad([Vector3(cos(a) * 0.42, 0.05, sin(a) * 0.42), Vector3(cos(b) * 0.42, 0.05, sin(b) * 0.42), Vector3(cos(b) * 0.52, 0.05, sin(b) * 0.52), Vector3(cos(a) * 0.52, 0.05, sin(a) * 0.52)], [Vector3.UP], Color.WHITE)
+		_mark.mesh = m.mesh({"film": Mats.film(Color(1.0, 0.52, 0.12, 0.95))})
+	_mark.position = Vector3(p.node.position.x, p.node.position.y - p.drop - 0.02, p.node.position.z)
+	_label.text = p.staff.name
+	_label.position = p.node.position + Vector3(0, 2.15 - p.drop * 0.3, 0)
+
+func at_pointer(p: Vector2) -> Dictionary:
+	var best := {"kind": "", "id": 0}
+	var near := 26.0 * get_viewport().get_visible_rect().size.y / 900.0
+	for id in crowd.people:
+		var n: Node3D = crowd.people[id].node
+		if not n.visible or rig.camera.is_position_behind(n.position) or on_roof():
+			continue
+		if crowd.floor_of(id) != level and crowd.paths.map.room.has(Paths.cell_of(crowd.people[id].at)):
+			continue # under a floor or a roof
+		var a := rig.camera.unproject_position(n.position + Vector3(0, 0.3, 0))
+		var b := rig.camera.unproject_position(n.position + Vector3(0, 1.65, 0))
+		var d := Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p)
+		if d < minf(near, maxf(9.0, a.distance_to(b) * 0.4)):
+			near = d
+			best = {"kind": "person", "id": id}
+	if best.kind != "":
+		return best
+	var c: Dictionary = building.campus
+	var o := rig.camera.project_ray_origin(p)
+	var dir := rig.camera.project_ray_normal(p)
+	if c.is_empty() or dir.y > -0.01 or on_roof():
+		return best
+	o.y -= level * Building.STOREY
+	var map := Campus.map(c)
+	for y in [1.2, 0.75, 0.3, 0.0]: # things have some height: try from above
+		var q: Vector3 = o + dir * ((y - o.y) / dir.y)
+		var cell := Vector3i(floori(q.x), level, floori(q.z))
+		if map.item.has(cell) and (y > 0.4 or map.solid.has(cell) or y == 0.0):
+			return {"kind": "item", "id": map.item[cell]}
+	var q := o + dir * (-o.y / dir.y)
+	var cell := Vector3i(floori(q.x), level, floori(q.z))
+	if map.room.has(cell):
+		return {"kind": "room", "id": map.room[cell]}
+	return best
+
+## Where the mouse pushes the view: it has to stay at the edge of the window for a moment.
+func _edge(delta: float) -> Vector2:
+	var m := Vector2.ZERO
+	if Game.settings.edge and _inside and not demo and not covered and _mode == "" and get_window().has_focus():
+		var size := get_viewport().get_visible_rect().size
+		m = Vector2(float(_mouse.x >= size.x - EDGE) - float(_mouse.x <= EDGE), float(_mouse.y >= size.y - EDGE) - float(_mouse.y <= EDGE))
+	_waited = _waited + delta if m != Vector2.ZERO else 0.0
+	return m if _waited > 0.2 else Vector2.ZERO
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_MOUSE_ENTER: _inside = true
+		NOTIFICATION_WM_MOUSE_EXIT: _inside = false
+		NOTIFICATION_APPLICATION_FOCUS_OUT: _let_go()
+
+func _hold(mode: String, e: InputEventMouseButton) -> void:
+	_mode = mode
+	_button = e.button_index
+	_device = e.device
+	_down = e.position
+	_last = e.position
+	_moved = false
+
+func _let_go() -> void:
+	_mode = ""
+	if rig != null:
+		rig.pulling = false
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+## While a button moves the view, the mouse belongs to the view, also above the panels.
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		_mouse = e.position
+		_inside = true
+	if _mode == "" or not e is InputEventMouse or e.device != _device:
+		return
+	if e is InputEventMouseMotion:
+		if not _moved and _down.distance_to(e.position) < 6.0:
+			return
+		if _mode == "turn":
+			rig.drag_turn(e.position - _last)
+		else:
+			if not _moved:
+				rig.pulling = true
+				Input.set_default_cursor_shape(Input.CURSOR_DRAG)
+			rig.drag_pull(_last, e.position)
+		_moved = true
+		_last = e.position
+		get_viewport().set_input_as_handled()
+	elif e.button_index == _button and not e.pressed:
+		var was := _mode
+		_let_go()
+		if not _moved and was == "turn" and builder.on:
+			builder.cancel()
+		elif not _moved and was == "pull" and _button == MOUSE_BUTTON_LEFT and not builder.on:
+			var hit := at_pointer(e.position)
+			choose(hit.kind, hit.id)
+		if not builder.on or was == "turn" or _button != MOUSE_BUTTON_LEFT:
+			get_viewport().set_input_as_handled()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not active or demo:
+		return
+	if e is InputEventMouseButton:
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if e.pressed: rig.zoom(-1.0, e.position)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if e.pressed: rig.zoom(1.0, e.position)
+			MOUSE_BUTTON_RIGHT:
+				if e.pressed: _hold("turn", e)
+			MOUSE_BUTTON_MIDDLE:
+				if e.pressed: _hold("pull", e)
+			MOUSE_BUTTON_LEFT:
+				if builder.on:
+					builder.press(e.position, e.pressed)
+				if e.pressed and (not builder.on or builder.empty_handed()): # nothing under the pointer that could be moved
+					_hold("pull", e)
+	elif e is InputEventMouseMotion:
+		if builder.on:
+			builder.point(e.position)
+	elif e is InputEventKey and e.pressed:
+		if builder.on and builder.key(e):
+			get_viewport().set_input_as_handled()
+			return
+		if e.echo:
+			return
+		match e.keycode:
+			KEY_Q: rig.turn(-1)
+			KEY_E: rig.turn(1)
+			KEY_HOME: rig.look_at_land(building.campus, false)
+			KEY_PAGEUP: set_level(level + 1)
+			KEY_PAGEDOWN: set_level(level - 1)
+			_: return
+		get_viewport().set_input_as_handled()

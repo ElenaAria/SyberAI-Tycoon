@@ -1,0 +1,51 @@
+SYBERAI TYCOON 0.8.1
+====================
+
+Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
+           Keep the three program files together in one folder.
+
+Start      You found the company alone, in any year from 2000 to 2027.
+year       Research, cards, markets and rivals appear when their time
+           comes. Progress shows what people expect next.
+
+Tutorial   Your first company starts with one. For any other company:
+           Settings, "Start the tutorial again".
+
+Too hard?  Settings, "Difficulty": it can be changed at any time.
+
+Language   Settings on the title screen: English or Turkish (Türkçe).
+
+Keys       Space        start and stop time
+           1  2  3  4   speed (1 shows a single day)
+           B            building mode
+           W A S D      move the camera, also with the arrow keys;
+                        faster with Shift
+           Q  E         turn it by a quarter
+           Home         show the whole building
+           Page Up/Down one floor up or down; above the highest, the roof
+           Ctrl+Z  Y    undo and redo while building
+           R  Delete    turn and remove furniture while building
+           Ctrl+S       save
+           Esc          close a window
+
+Mouse      Hold the left button on the ground and pull to move around;
+           the edge of the window moves the view too (Settings).
+           Right button turns the camera, middle button pulls it,
+           the wheel zooms. A click chooses a person, desk or room.
+
+Slow?      Settings, Graphics: choose Medium or Low.
+
+Saves      %APPDATA%\AICompanySimulator\saves
+           Every save keeps the ones before it as backups (Settings).
+           Companies of all earlier versions open and go on. Those older
+           than 0.5 no longer open there once saved here; the backups do.
+
+"Windows protected your PC"?  The program isn't signed. Choose More info,
+then Run anyway, if you built it or trust where you got it.
+
+Everything in the game is fictional: companies, people, markets, hardware,
+datasets, models and money. The game doesn't go online, spend real money, use
+your graphics card for computing or train real AI models.
+
+Licence    Free to play and to share, not for commercial use: see LICENSE.md.
+           Other software in the game: THIRD_PARTY.txt.

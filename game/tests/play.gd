@@ -1,0 +1,527 @@
+extends Control
+## Plays the first months through the real interface: every step is a mouse
+## click or typed text, sent the way the system sends them.
+
+var app: App
+var failed := 0
+const OWN := 7 # the device number of this test's own mouse
+var strangers := 0 # mouse events from the real mouse, while somebody uses the computer
+var _between := false # between pressing and letting go
+var broken := 0 # strangers in the middle of a click
+var shots := ""
+var win := Vector2i(1440, 860)
+var zoom := 1.0
+var first := 2027 # the year the company is founded in
+
+func ok(cond: bool, what: String) -> void:
+	print("  ok    " if cond else "  FAIL  ", what)
+	if not cond:
+		failed += 1
+		if app != null and shots != "": # what was on the screen, and whether somebody moved the mouse
+			print("        screen %s, dialog %s, real mouse %d/%d, window in front %s" % [app.screen, app._overlay != null, strangers, broken, get_window().has_focus()])
+			get_viewport().get_texture().get_image().save_png("%s/fail-%d.png" % [shots, failed])
+
+func _ready() -> void:
+	_options()
+	await _founded()
+	await _play()
+
+func _options() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="): shots = a.substr(8)
+		if a.begins_with("--start="): first = int(a.substr(8))
+		if a.begins_with("--scale="): zoom = float(a.substr(8))
+		if a.begins_with("--size="): win = Vector2i(int(a.substr(7).split("x")[0]), int(a.substr(7).split("x")[1]))
+
+## A new company, founded with the mouse.
+func _founded() -> void:
+	OS.low_processor_usage_mode = false
+	T.use("en")
+	Game.settings.lang = "en"
+	Game.settings.sounds = false
+	Game.settings.edge = false # the real mouse may lie anywhere
+	Game.settings["guided"] = true # without the tutorial: tests/guide.gd plays that
+	Game.settings.scale = zoom
+	get_window().mode = Window.MODE_WINDOWED
+	get_window().size = win
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	app = load("res://src/ui/main.tscn").instantiate()
+	add_child(app)
+	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await _frames(4)
+	await _click("Found a company")
+	app.ui_state.new.start = first
+	app.redraw_dialog()
+	await _frames(2)
+	await _type(0, "Kestane AI")
+	await _type(1, "Deniz")
+	await _shot("play-1-new")
+	await _click("Open the doors")
+
+func _play() -> void:
+	ok(Game.running() and Game.w.co.name == "Kestane AI" and Game.w.co.founder == "Deniz", "a company is founded with the typed names")
+	ok(FileAccess.file_exists(Saves.path_of(Game.slot)), "and saved at once")
+	ok(app.screen == "campus" and app.world.active, "the game begins in the building")
+	await _walk()
+	await _building()
+	await _click("Research lab")
+	await _click("Tokenization")
+	await _click("Research now")
+	ok(Game.w.rnd.active == "tokenizers", "a topic is chosen in the research tree")
+	await _click("Dataset studio")
+	await _click("Clean")
+	ok(Game.w.data_jobs.size() == 1 and Game.w.data_jobs[0].kind == "clean", "the first dataset is being cleaned")
+	await _click("Model development")
+	await _click("New model programme")
+	await _type(0, "Kivi")
+	await _shot("play-1-design")
+	Game.said.connect(func(x, bad): if bad: print("  said  ", x))
+	await _click("Start the programme")
+	await _shot("play-1-started")
+	ok(Game.w.programs.size() == 1 and Game.w.programs[0].name == "Kivi", "a model programme starts")
+	ok(app.screen == "training", "and the training centre opens")
+	await _click("Pause")
+	ok(Game.w.programs[0].paused, "a run is paused")
+	await _click("Go on")
+	ok(not Game.w.programs[0].paused, "and goes on")
+	await _click("Hiring")
+	var before: int = Game.w.staff.size()
+	await _click("Open the vacancy")
+	ok(Game.w.vacancies.size() == 1 and Game.w.candidates.size() >= 2, "a vacancy brings candidates")
+	await _click("Interview")
+	ok(Game.w.candidates.any(func(c): return c.interviewed), "an interview")
+	await _click("Make an offer")
+	await _shot("play-2-offer")
+	await _click("Send the offer")
+	if app._overlay != null:
+		await _click("Close")
+	ok(Game.w.staff.size() == before + 1, "a new colleague")
+	await _click("Hardware")
+	await _click("Buy 1")
+	ok(Infra.cards(Game.w) == 1, "a graphics card is bought")
+	var cloud: float = Game.w.infra.cloud
+	await _click("+")
+	ok(Game.w.infra.cloud > cloud, "the plus button rents more computing")
+	# time: the space bar, then the fastest speed
+	_key(KEY_SPACE)
+	await _frames(3)
+	ok(Game.speed == 2, "the space bar starts time")
+	_key(KEY_4)
+	await _click("Dashboard")
+	var day := int(Game.w.day)
+	var worst := 0.0
+	var t := Time.get_ticks_msec()
+	var last := t
+	while Time.get_ticks_msec() - t < 9000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_msec()
+		worst = maxf(worst, now - last)
+		last = now
+	ok(int(Game.w.day) - day > 45, "days pass: %d in nine seconds" % (int(Game.w.day) - day))
+	ok(worst < 120.0, "the picture stays smooth: the slowest frame took %d ms" % worst)
+	await _shot("play-3-running")
+	_key(KEY_SPACE)
+	await _frames(3)
+	ok(Game.speed == 0, "the space bar stops time")
+	# a dialog stops the clock and gives it back
+	Game.set_speed(2)
+	await _click("Products")
+	await _click("New product")
+	ok(Game.speed == 0, "time waits while a form is open")
+	_key(KEY_ESCAPE)
+	await _frames(3)
+	ok(Game.speed == 2 and app._overlay == null, "Escape closes it and time goes on")
+	Game.set_speed(0)
+	# months later: the finished model is tested, sold, served and improved
+	await _pass(func(): return not Game.w.models.is_empty())
+	ok(Game.w.models.size() == 1, "the model passes evaluation")
+	await _click("Model registry")
+	await _click("Kivi 0.1")
+	ok(app.screen == "model", "its page opens")
+	await _shot("play-4-model")
+	await _click("Compare in the benchmark centre")
+	await _click("Independent test of Kivi 0.1 (%s)" % T.money(Models.test_cost(Game.w)))
+	ok(Models.latest_test(Game.w, int(Game.w.models[0].id)).kind == "independent", "a laboratory tests it")
+	await _click("AI marketplace")
+	await _click("New offer")
+	await _type(0, "Kivi API")
+	await _click("Start building")
+	ok(Game.w.products.size() == 1 and Game.w.products[0].name == "Kivi API", "an offer is made")
+	await _pass(func(): return Game.w.products[0].stage == "live" and Game.w.products[0].customers > 20.0)
+	await _click("AI marketplace")
+	ok(Products.mrr(Game.w) > 0.0 and Game.w.deployments.size() == 1, "customers pay, and the model has its service")
+	await _shot("play-5-market")
+	await _click("Deployment centre")
+	var tier: String = Game.w.deployments[0].speed
+	ok(tier == "balanced", "the service runs with ordinary settings")
+	await _shot("play-6-hosting")
+	await _click("Model development")
+	await _click("New version")
+	await _click("Use the team's advice")
+	await _click("Start the programme")
+	ok(Game.w.programs.size() == 1 and Game.w.programs[0].version == "0.2" and int(Game.w.programs[0].parent) == int(Game.w.models[0].id), "version 0.2 is on its way")
+	day = int(Game.w.day)
+	var cash: float = Game.w.fin.cash
+	await _click("Leave")
+	ok(not Game.running(), "back at the title screen")
+	await _click("Continue: Kestane AI")
+	ok(Game.running() and int(Game.w.day) == day and Game.w.fin.cash == cash, "the game continues exactly where it was")
+	print("  real mouse: %d events kept out, %d of them in the middle of a click" % [strangers, broken])
+	print("every step worked" if failed == 0 else "%d steps failed" % failed)
+	get_tree().quit(1 if failed else 0)
+
+## Moves the view: pulling the ground, sliding on, keys, turning, the edge of the window; and a click still chooses.
+func _walk() -> void:
+	var rig: Rig = app.world.rig
+	await _frames(20)
+	var from := Vector2(get_viewport().get_visible_rect().size.x * 0.62, get_viewport().get_visible_rect().size.y * 0.8)
+	var start := rig.goal
+	var under := rig.ground(from)
+	await _mouse(from)
+	await _mouse(from, true)
+	for k in 12:
+		await _mouse(from + Vector2(-14, -7) * (k + 1), null, true)
+	var off := rig.ground(from + Vector2(-14, -7) * 12.0).distance_to(under)
+	ok(rig.goal.distance_to(start) > 2.0 and off < 1.2, "the ground follows the mouse: moved %.1f m, %.2f m off" % [rig.goal.distance_to(start), off])
+	ok(app.world.chosen.kind == "", "pulling chooses nothing")
+	await _mouse(from + Vector2(-168, -84), false)
+	var let := rig.goal
+	await _frames(40)
+	ok(rig.goal.distance_to(let) > 0.05 and rig._speed.length() < 6.0, "it slides on softly: %.2f m" % rig.goal.distance_to(let))
+	await _frames(90)
+	ok(rig._speed == Vector2.ZERO, "and comes to rest")
+	# keys: soft start, straight up the picture, soft end
+	start = rig.goal
+	var steps := []
+	_hold_key(KEY_W, true)
+	for k in 30:
+		var before := rig.goal
+		await _frames(1)
+		steps.append(rig.goal.distance_to(before) / get_process_delta_time())
+	_hold_key(KEY_W, false)
+	ok(steps[1] < steps[-1] * 0.7 and rig.goal.distance_to(start) > 1.0, "W starts softly: %.1f, then %.1f m a second" % [steps[1], steps[-1]])
+	await _frames(100)
+	# turning with the right button
+	var yaw := rig.yaw
+	var e := InputEventMouseButton.new()
+	e.device = OWN
+	e.button_index = MOUSE_BUTTON_RIGHT
+	for down in [true, false]:
+		e = e.duplicate()
+		e.pressed = down
+		e.position = (from if down else from + Vector2(60, 0)) * get_window().content_scale_factor
+		Input.parse_input_event(e)
+		await _frames(2)
+		if down:
+			for k in 6: await _mouse(from + Vector2(10 * (k + 1), 0), null, true)
+	ok(absf(rig.yaw - yaw) > 0.1, "the right button turns")
+	# the edge of the window
+	Game.settings.edge = true
+	start = rig.goal
+	for k in 40: # again and again: the real mouse may be somewhere else
+		await _mouse(Vector2(get_viewport().get_visible_rect().size.x - 1.0, from.y))
+	print("  edge: moved %.1f m, window in front %s" % [rig.goal.distance_to(start), get_window().has_focus()])
+	if get_window().has_focus():
+		ok(rig.goal.distance_to(start) > 1.0, "the edge of the window moves the view")
+	Game.settings.edge = false
+	rig.look_at_land(app.world.building.campus)
+	await _frames(40)
+	var person: Node3D = app.world.crowd.people.values()[-1].node
+	await _at(rig.camera.unproject_position(person.position + Vector3(0, 1.0, 0)))
+	ok(app.world.chosen.kind == "person", "a click still chooses somebody")
+	app.world.choose("", 0)
+	rig.look_at_land(app.world.building.campus)
+	await _frames(30)
+
+func _hold_key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+
+## Extends the garage, furnishes it, thinks better of one thing and orders the work: all with the mouse.
+func _building() -> void:
+	var w := Game.w
+	var v: WorldView = app.world
+	for i in 20: await get_tree().process_frame
+	await _shot("play-b0")
+	var seat: Vector3 = v.crowd.people[int(w.staff[-1].id)].node.position
+	await _at(v.rig.camera.unproject_position(seat + Vector3(0, 1.0, 0)))
+	ok(v.chosen.kind == "person", "a click on somebody chooses them")
+	await _shot("play-b1")
+	await _click("Build")
+	ok(v.builder.on and Game.speed == 0, "building mode stops time")
+	_key(KEY_HOME) # as a player would: the building to the middle, then a little lower
+	v.rig.goal.z -= 3.0
+	for i in 30: await get_tree().process_frame
+	var cash: float = w.fin.cash
+	await _click("Rooms")
+	await _drag(Vector2(7, 3), Vector2(17, 8))
+	ok(v.builder.draft.rooms.size() == 3 and w.campus.rooms.size() == 2, "a room is drawn on the plan, not yet in the building")
+	ok(v.builder.trouble.is_empty(), "it has a door: %s" % [v.builder.trouble])
+	await _shot("play-b2")
+	await _click("Furniture")
+	await _at(_screen(Vector2(9, 5)))
+	await _at(_screen(Vector2(12, 5)))
+	var n: int = v.builder.draft.items.size()
+	ok(n == w.campus.items.size() + 2, "two workstations stand in it")
+	await _click("Undo")
+	ok(v.builder.draft.items.size() == n - 1, "undo takes the last one away")
+	await _click("Redo")
+	ok(v.builder.draft.items.size() == n, "redo brings it back")
+	await _click("Decoration")
+	await _card("Large plant")
+	_key(KEY_R)
+	await _at(_screen(Vector2(15.5, 4.5)))
+	ok(v.builder.draft.items[-1].kind == "plant", "a plant")
+	await _click("Walls")
+	await _drag(Vector2(14, 3), Vector2(14, 8))
+	ok(v.builder.draft.rooms.size() == 4, "a wall makes two rooms of one")
+	ok(not v.builder.trouble.is_empty(), "the second one has no door, and the plan says so")
+	await _click("Doors and windows")
+	await _at(_screen(Vector2(14.05, 5.5), 0.5))
+	ok(v.builder.trouble.is_empty(), "a door solves it: %s" % [v.builder.trouble])
+	await _shot("play-b3")
+	await _click("Select")
+	var plant: Dictionary = v.builder.draft.items[-1]
+	var id := int(plant.id)
+	await _drag(Vector2(plant.x + 0.5, plant.z + 0.5), Vector2(16.5, 6.5))
+	ok(Campus.item(v.builder.draft, id).x == 16 and Campus.item(v.builder.draft, id).z == 6, "furniture is moved by dragging it")
+	var due: float = v.builder.bill.total
+	ok(w.fin.cash == cash and due > 10000.0, "nothing is paid before the work is ordered")
+	await _click("Order the work")
+	ok(not v.builder.on and w.campus.rooms.size() == 4 and absf(cash - w.fin.cash - due) < 1.0, "the work is ordered, paid and done")
+	ok(int(w.infra.desks) == 8 and World.validate(w) == "", "the company has two more workstations: " + World.validate(w))
+	for i in 20: await get_tree().process_frame
+	await _shot("play-b4")
+	var file := Saves.read(Game.slot)
+	Game.act(Game.save())
+	file = Saves.read(Game.slot)
+	ok(file.w.campus == w.campus, "the building is saved and loaded as it stands")
+	await _upstairs()
+	await _data_centre()
+
+## A second floor on the garage, with the stairs that come with it.
+func _upstairs() -> void:
+	var w := Game.w
+	var v: WorldView = app.world
+	await _click("Build")
+	await _frames(4)
+	await _click("One floor up (Page Up)")
+	ok(v.level == 1 and v.building.level == 1, "one floor up, where nothing stands yet")
+	_key(KEY_HOME)
+	for i in 25: await get_tree().process_frame
+	await _click("Rooms")
+	var rooms: int = v.builder.draft.rooms.size()
+	await _drag(Vector2(17, 15), Vector2(25, 20))
+	ok(v.builder.draft.rooms.size() == rooms, "nothing can be built in the air")
+	await _drag(Vector2(7, 8), Vector2(17, 15))
+	ok(Campus.floors(v.builder.draft) == 2 and v.builder.trouble.is_empty(), "a floor on the garage, with stairs: %s" % [v.builder.trouble])
+	await _click("Furniture")
+	await _click("Office")
+	await _card("Workstation")
+	var n: int = v.builder.draft.items.size()
+	await _at(_screen(Vector2(9, 10)))
+	ok(v.builder.draft.items.size() == n + 1 and int(v.builder.draft.items[-1].floor) == 1, "a workstation upstairs")
+	await _shot("play-b5")
+	await _click("Order the work")
+	ok(not v.builder.on and Campus.floors(w.campus) == 2 and World.validate(w) == "", "the floor is built")
+	for i in 25: await get_tree().process_frame
+	await _shot("play-b6")
+	ok(v.level == 1, "the new floor stays in view")
+	_key(KEY_PAGEUP)
+	for i in 25: await get_tree().process_frame
+	ok(v.building.roofed, "Page Up shows the roof")
+	await _shot("play-b7")
+	_key(KEY_PAGEDOWN)
+	_key(KEY_PAGEDOWN)
+	for i in 25: await get_tree().process_frame
+	ok(v.level == 0 and not v.building.roofed, "Page Down goes back to the ground floor")
+
+## Buys an empty site, builds a hall, power and cooling on it, and sends a technician there.
+## The company is made larger for it and put back afterwards.
+func _data_centre() -> void:
+	var keep: Dictionary = Game.w.duplicate(true)
+	var w := Game.w
+	var v: WorldView = app.world
+	w.co.stage = 3
+	w.fin.cash += 5e6
+	w.fin.paid_in += 5e6
+	w.depts.infra.open = true
+	w.staff.append(Staff.make_person(w, C.ROLES.keys().filter(func(r): return C.ROLES[r].dept == "infra" and not C.ROLES[r].get("chief", false))[0], 1))
+	Staff.recount(w)
+	await _click("Hardware")
+	await _click("Build (%s)" % T.money(Ai.SITES.plot.price * w.cfg.costs))
+	ok(w.infra.sites.size() == 1 and not w.infra.sites[0].ready, "an empty site is bought")
+	for i in 11: World.tick(w)
+	await _click("Building")
+	await _click("Hardware")
+	await _click("Go there")
+	for i in 30: await get_tree().process_frame
+	var id := int(w.infra.sites[0].id)
+	ok(v.place == id and app.screen == "campus", "the way there")
+	await _click("Build")
+	_key(KEY_HOME)
+	for i in 30: await get_tree().process_frame
+	await _click("Blueprints")
+	for x in [["dc16", Vector2(31, 29.5)], ["power1", Vector2(22.5, 35.5)], ["cool1", Vector2(39, 30.5)]]:
+		await _card(Build.BLUEPRINTS[x[0]].name)
+		await _at(_screen(x[1]))
+	var fx := Campus.measure(v.builder.draft)
+	ok(int(fx.load) == 32 and Centre.powered(fx) == 32 and int(fx.chill) == 64 and v.builder.trouble.is_empty(), "a hall, power and cooling from blueprints: %s %s" % [fx, v.builder.trouble])
+	await _shot("play-c1")
+	var before := Infra.slots(w)
+	await _click("Order the work")
+	ok(Infra.slots(w) == before + 384 and World.validate(w) == "", "room for 384 more cards")
+	await _click("Send a technician here")
+	ok(Centre.crew(w, id).size() == 1, "a technician works there")
+	for i in 30: await get_tree().process_frame
+	ok(v.crowd.people.size() == 1, "and can be seen")
+	await _shot("play-c2")
+	var file := Saves.read(Game.slot)
+	Game.act(Game.save())
+	file = Saves.read(Game.slot)
+	ok(file.w.infra.sites[0].plan == w.infra.sites[0].plan, "the data centre is saved as it stands")
+	v.visit(0)
+	ok(v.place == 0, "back to the office")
+	for k in keep: w[k] = keep[k]
+	Game.act(Game.save())
+	app.go("campus")
+	app.redraw()
+
+func _screen(p: Vector2, y := 0.0) -> Vector2:
+	return app.world.rig.camera.unproject_position(Vector3(p.x, y + app.world.level * Building.STOREY, p.y))
+
+## The real mouse may cross the window while the test plays: it must not disturb a click.
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouse and e.device != OWN:
+		strangers += 1
+		broken += 1 if _between else 0
+		get_viewport().set_input_as_handled()
+
+func _mouse(p: Vector2, down: Variant = null, held := false) -> void:
+	p *= get_window().content_scale_factor # the system counts real pixels
+	if down == null:
+		var e := InputEventMouseMotion.new()
+		e.device = OWN
+		e.position = p
+		e.global_position = p
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+		Input.parse_input_event(e)
+	else:
+		var e := InputEventMouseButton.new()
+		e.device = OWN
+		_between = down
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = p
+		e.global_position = p
+		Input.parse_input_event(e)
+	await _frames(2)
+
+func _at(p: Vector2) -> void:
+	for t in app._toasts.get_children(): t.free()
+	await _mouse(p)
+	await _mouse(p, true)
+	await _mouse(p, false)
+	await _frames(2)
+
+func _drag(from: Vector2, to: Vector2) -> void:
+	for t in app._toasts.get_children(): t.free()
+	await _mouse(_screen(from))
+	await _mouse(_screen(from), true)
+	for k in 4:
+		await _mouse(_screen(from.lerp(to, (k + 1) / 4.0)), null, true)
+	await _mouse(_screen(to), false)
+	await _frames(2)
+
+## A card of the building menu shows its name as a picture: find it by its tooltip.
+func _card(name: String) -> void:
+	var things := Build.ITEMS.values().filter(func(i): return i.name == name)
+	var tip: String = things[0].text if things else name
+	for n in _all(app._stage, []):
+		if n is Button and (n.tooltip_text == tip or n.get_meta("name", "") == name):
+			var roll: Node = n.get_parent()
+			while roll != null and not roll is ScrollContainer: roll = roll.get_parent()
+			if roll: roll.ensure_control_visible(n)
+			await _frames(2)
+			if not is_instance_valid(n):
+				await _card(name)
+				return
+			await _at(n.get_global_rect().get_center())
+			return
+	ok(false, "no card: " + name)
+
+## Lets days pass without waiting for the clock; keeps the company solvent.
+func _pass(done: Callable) -> void:
+	for i in 700:
+		if done.call(): break
+		if Game.w.fin.cash < 200000.0:
+			Fin.post(Game.w, "equity_in", 200000.0)
+		for o in Game.w.outages:
+			if o.state == "open": Hosting.fix(Game.w, int(o.id), "cloud")
+		World.tick(Game.w)
+	Game.act("")
+	await _frames(3)
+
+func _frames(n: int) -> void:
+	for i in n: await get_tree().process_frame
+
+func _shot(name: String) -> void:
+	if shots != "":
+		await _frames(2)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [shots, name])
+
+func _all(n: Node, out: Array) -> Array:
+	if n is Control and not n.is_visible_in_tree():
+		return out
+	out.append(n)
+	for c in n.get_children():
+		_all(c, out)
+	return out
+
+func _root() -> Node:
+	return app._overlay if app._overlay != null else app
+
+func _click(text: String) -> void:
+	for n in _all(_root(), []):
+		if n is Button and (n.text == text or (n.text == "" and n.tooltip_text == text)) and not n.disabled and not (n.get_parent() == app._toasts):
+			var s: Node = n.get_parent()
+			while s != null and not s is ScrollContainer: s = s.get_parent()
+			if s: s.ensure_control_visible(n)
+			await _frames(2)
+			if not is_instance_valid(n) or not n.is_inside_tree(): # the screen was drawn again meanwhile
+				await _click(text)
+				return
+			var at: Vector2 = n.get_global_rect().get_center()
+			for t in app._toasts.get_children(): # messages may cover the button: they are dismissed first
+				t.free()
+			await _mouse(at) # through the system, like every real click
+			await _mouse(at, true)
+			await _mouse(at, false)
+			await _frames(3)
+			return
+	ok(false, "no button to click: " + text)
+
+func _type(index: int, text: String) -> void:
+	var fields := _all(_root(), []).filter(func(n): return n is LineEdit)
+	fields[index].grab_focus()
+	await _frames(1)
+	for ch in text:
+		var e := InputEventKey.new()
+		e.pressed = true
+		e.unicode = ch.unicode_at(0)
+		e.keycode = KEY_NONE
+		get_viewport().push_input(e)
+	await _frames(2)
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		get_viewport().push_input(e)

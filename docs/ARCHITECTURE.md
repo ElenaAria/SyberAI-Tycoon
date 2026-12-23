@@ -1,0 +1,113 @@
+# How the game is built
+
+```
+game/
+  src/sim/     the simulation: no screen, no files, no clock of its own
+  src/core/    clock, saves, words and numbers
+  src/world/   the 3D building, its surroundings, people, camera and building tools
+  src/ui/      window, controls, charts, icons, racks and research tree
+  src/ui/screens/
+  data/locale/tr.json
+  tests/       old-saves/ holds games made with versions 0.1, 0.2 and 0.3
+```
+
+## Simulation only
+
+There is no machine learning in this project and none may be added. A model is a dictionary of figures; "training" adds a day's simulated computing to a run and works out its loss from a formula. Nothing reads the player's hardware, opens a connection or starts another program. The `nothing_real` test searches the code for such things.
+
+## The world is one dictionary
+
+`World.create()` returns the whole company and its world as plain data; `World.tick(w)` moves it on by one day. Each file in `src/sim` holds static functions for one subject and changes that data.
+
+Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked, or a sentence that says why not. The screens, the autonomous managers and the tests all use these same functions, so nobody can do anything the player couldn't.
+
+| File | Subject |
+|---|---|
+| `content.gd` | Names, numbers and texts: departments, roles, topics, cards, markets, rivals, stages |
+| `content_ai.gd` | The same for servers, networks, data, architectures, training methods, benchmarks and hosting |
+| `world.gd` | New game, one day, calendar, news, validation, migration |
+| `finance.gd` | `Fin.post()` is the only way money moves; `Fin.record()` remembers single payments |
+| `staff.gd`, `products.gd`, `contracts.gd` | The company |
+| `campus.gd`, `content_build.gd` | The building: rooms, walls, doors, furniture, land, their cost and their effects |
+| `centre.gd` | Data centres as buildings: what their equipment can do, technicians, the ready-made ones |
+| `infra.gd` | Offices, cards, servers, racks, network, data centres, rented computing; `split()` divides each day's computing |
+| `data.gd` | Datasets, their versions, the work on them, the data market |
+| `rnd.gd` | Research topics, funding and lead; `start_program()` is the quick way to start a model |
+| `models.gd` | Designs, training runs, versions, benchmarks |
+| `hosting.gd` | Services, load, answer times, outages |
+| `market.gd`, `rivals.gd`, `events.gd` | The world |
+| `invest.gd`, `progress.gd`, `autonomy.gd` | Ownership, stages, earned autonomy |
+
+## The building
+
+`w.campus` holds the building as plain data on a grid of one metre: rooms are lists of cells, extra walls and all openings belong to edges between two cells, furniture has a cell and a quarter turn. Walls around rooms are never stored; `Campus.has_wall()` finds them where two rooms meet. Every cell, edge and piece carries its floor.
+
+- **A plan is a copy.** Building mode changes a copy of `w.campus` with the functions of `Campus` (`add_room`, `add_wall`, `add_hole`, `place`, `move`, `demolish`, `stamp`). Undo goes back to an earlier copy. `Campus.bill()` compares plan and building, `Campus.trouble()` checks that everybody can walk everywhere, and `Campus.build()` pays through the ledger and makes the plan the building.
+- **Floors.** A room above the ground floor needs rooms below all of its cells, and `Build.FLOORS` says how many floors a company of each stage may build. Stairs and lifts are furniture with `climb`: `Campus.above()` lists the cells they take on higher floors, `Campus.steps()` where people get on and off, and `Campus.links()` the ways this opens. `reach()` and `Paths` use the same links, so a plan that passes the check can also be walked. The first room upstairs gets stairs by itself, in a place that closes no corridor. A building without a lift costs comfort from the second floor up.
+- **What stands there counts.** `Campus.settle()` counts desks, racks and laboratories, and the rest of the game reads those figures. `Campus.effects()` turns comfort, rest, meeting seats and teams that sit together into morale and productivity; an ordinary office changes next to nothing. Cooling and backup power change breakdowns and outages.
+- **The older commands still work.** Buying desks or GPU rooms from the lists puts them into the building. What finds no space on the company's land stands in rented rooms elsewhere (`away`), so nothing is lost.
+- **`Campus.shell()`** lays out the five offices a company can move into, and the building an older save gets.
+
+`src/world` only shows this data and never changes it. `Building` makes one mesh for the walls and floors of each storey, joins what is straight and alike, and keeps finished storeys, so that changing one doesn't redraw the others; frames and furniture of a kind are drawn together. The storey in view is open, those below it get roofs, and those above it are hidden. `Paths` puts all storeys on one plane, `SHIFT` metres apart, and joins them with the links; `Kit` and `Mold` make all shapes from code and `Mats` holds the shaders, so there are no model or texture files. `Crowd` decides what people do from their department, their desk and the time; it uses its own random numbers, so watching never changes the game. `Builder` holds the tools, `Rig` the camera, and `Site` (in `src/ui/screens`) the panels over the world. The 3D world keeps natural colours; only the panels use the dark colours of the dashboard.
+
+### Data centres
+
+Every entry in `w.infra.sites` has a `plan`, built from the same data as `w.campus`, and `fx`, what `Campus.measure()` found in it. `Centre.plan(w, place)` gives the building at a place: 0 is the office, any other number a site. Building mode, bills and checks work the same everywhere; `at` in `Build.ROOMS` and `Build.ITEMS` says what belongs only in one kind of building.
+
+Equipment is counted in rack loads: an ordinary rack is one load and holds 12 cards, a dense rack is two. `Centre.slots()` is the smaller one of racks and power, so racks without a transformer stay dark. Cooling, backup power, core switches, control desks, benches, spare parts and guards feed into figures the game already had: `Infra.clusters()`, `scaling()`, `steady()`, `energy_factor()` and `weekly()`, outages in `Hosting` and incidents in `Events`. The ready-made buildings give what their descriptions in `Ai.SITES` say; the `centres` test holds them to it. Technicians are employees with `site`; `Centre.posted()` decides where somebody works.
+
+## From data to customers
+
+1. `Data.blend()` turns the chosen datasets into one set of figures: tokens, quality, content, languages.
+2. `Models.evaluate()` decides what a design is worth. The form's forecast, the finished model and its report all come from this one function, as a list of parts that add up to the capability.
+3. A run takes engineering work, then computing from `Infra.split()`, then an evaluation. The settings count for the part of the run they were used in.
+4. A model has an ability for each of 12 benchmarks. `Models.fit()` weighs them for a market; that figure, not the headline capability, decides what customers think.
+5. `Hosting` turns customers into computing needed, answer times and uptime, which change satisfaction, reputation and word of mouth.
+
+Rivals use the same benchmarks, the same `Models.fit()` and the same `Market.appeal()`.
+
+## Rules that the tests hold
+
+- **Same seed, same game.** Random numbers come from `rng.gd`, whose state is part of the world. A loaded game continues exactly like the original, and the same training run always gives the same model.
+- **A building costs exactly its bill,** and can only be ordered when people can reach every room and desk.
+- **The books balance every day:** cash + equipment = loans + paid-in capital + retained earnings. AI development has no money of its own.
+- **Customers are never invented:** in every market, yours + the rivals' + the unserved = all accounts.
+- **Revenue needs customers.** Naming a model or launching a product earns nothing by itself.
+- **Every point of capability is explained** by the parts in a model's report.
+- **Autonomy starts off** and unlocks only by the results listed in `Auto.LEVELS`. It can't reach loans, investors, dismissals, moves or acquisitions.
+
+## Saves
+
+`save.gd` writes each company to its own SQLite file in `%APPDATA%\AICompanySimulator\saves`. Employees, datasets, training history, benchmark results, deployments, API statistics, transactions and so on are real tables (`Saves.LISTS`); each row also has the exact record in `data`. `hardware_inventory`, `research_progress` and `competitor_models` are written for reading with other tools; the game itself keeps those figures in `state`.
+
+A save is written to a new file, read back and checked, and only then replaces the old one, which becomes a backup (the latest six stay). A damaged save falls back to the newest good backup.
+
+When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. The `oldsaves` test opens seven games made with earlier versions and plays on.
+
+## The calendar
+
+`src/sim/era.gd` holds everything that depends on the year. The rules are written for 2027; for every earlier day they are read in the measures of that day. A unit of computing is a good card of the day (`Infra.card_cu`), capability is measured against the tests of the day, and model sizes, memory and data are compared with what was usual (`Models.rel`, `Era.data`). `Era.age()` lowers what companies own once a month by as much as the world moved on; `T.gb`, `T.tb`, `Data.amount` and `Models.label_params` turn the figures back into what people said at the time. From 2027 on all measures are 1, so companies founded in 2027 and saves from before this calendar follow the plain rules.
+
+Entries in the content tables may have `year` (when it appears), `until` (when nobody offers it any more) and, for topics, `past` (companies founded six years later know it already). `Era.open(x)` answers whether something exists today. To add a card, topic or market, give it a year: news, the forecast on the Progress screen and all locks follow by themselves. `World.create()` takes `start` and `alone`; `World.tick()` turns the calendar to its company first, so several companies of different years can live side by side.
+
+A founder without a team does the work of every department nobody was hired for (`Staff.duties`); `Staff.covered` replaces the question whether a department has members, and `Staff.could` is for forecasts only.
+
+## Difficulty
+
+`C.DIFFICULTY` says what each level means. `World.level(w, key)` reads it, so companies from older saves follow the table too; `rival` and `costs` are copied into `w.cfg` when a level is chosen. The main help is `Market.early()`: a small company wins customers more easily, and the more it earns, the less it is helped, so skilled play in later years hardly changes. `Fin.rescue()` reopens a company that ran out of money. `Bot.casual` plays like a beginner, and the test part `levels` holds every level to its promise; run `tests/balance.tscn -- --casual --level=standard --focus=coding` after changing any price.
+
+## Typing and forms
+
+Screens are thrown away and built again whenever something changes, so nothing the player enters may live only in a control. `App.draft(key, suggestion)` holds a form until it is sent (`App.forget(key)`); a form nobody touched starts from today's suggestion again. `Ui.number` hands its value over after Enter, a step, or when the player goes on to something else. `App` puts the cursor and half-typed text back after it has built the same screen again, and never builds one between pressing a mouse button and letting go. Forms last as long as the game is open; they are not part of the save.
+
+## The tutorial
+
+`src/ui/guide.gd` holds the steps, the tips and everything about them. For each step, `_done()` looks at the company or the screen to see whether it has happened, in whatever way; `_at()` names the button or the place that glows next, from wherever the player is; `_back()` returns to an earlier step when its result is gone; `NEEDS` lists what is skipped together. To add a step, add it to `STEPS` and answer these questions for it. Progress is in `w.guide` and is saved with the company; the simulation never reads it.
+
+## Languages
+
+English text is its own key: `T.t("Hire")`. `tr.json` maps it to Turkish. A value that starts with `=` is translated too, so the simulation can store English names. Kinds of room and furniture are translated the same way. The `words` test fails when a text has no translation or its `{values}` differ.
+
+## Balance
+
+`tests/bot.gd` has two test players. The first manages well but rents all computing and takes ready-made designs; it reaches the stages after about 0.7, 1.2, 2, 3 and 4 to 5.5 game years. The second also uses its own hardware, cared-for data, tuning and better hosting: it arrives slightly earlier, and in the sixth year its monthly profit is about three times as high. A company that does nothing closes after about two years. Check this with `tests/balance.tscn` after changing numbers.

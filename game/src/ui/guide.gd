@@ -1,0 +1,409 @@
+class_name Guide
+extends Node
+## Teaches the game by playing it. A strip under the top bar says what to do
+## next, and the thing to click glows. A step ends when the player has really
+## done it, in whatever way. After the last step the strip comes back only
+## for short tips, when something new opens or goes wrong.
+##
+## What was learned is part of the company (w.guide), so it is saved with it.
+## The simulation never reads it.
+
+const STEPS := [
+	{"id": "look", "name": "Look around", "text": "This garage is your company. Turn the view with the right mouse button held down, come closer with the wheel, and move with W A S D or by pulling the ground along with the left button."},
+	{"id": "person", "name": "Who works here", "text": "Click on somebody. At first that is only you: a founder does every job that nobody was hired for, and gets better at it."},
+	{"id": "build", "name": "Make the office yours", "text": "Press Build. Time stands still while you plan, and nothing costs money until you order it."},
+	{"id": "plant", "name": "Place something", "text": "Open Furniture and Decoration, take a large plant and click on a free place on the floor. Plants, windows and space make desks comfortable."},
+	{"id": "order", "name": "Order the work", "text": "The panel on the right shows the bill and what gets better. Order the work: only now it is paid and built."},
+	{"id": "research", "name": "Give research a topic", "text": "Every finished topic makes all later models better. The research lab already suggests a first one: start it."},
+	{"id": "data", "name": "Clean your data", "text": "Models learn from data. Your first collection is full of junk, and cleaning it improves every model you train on it."},
+	{"id": "design", "name": "Design your first model", "text": "The forecast on the right explains what every choice does. The suggestion is good enough for a start: begin the programme."},
+	{"id": "cloud", "name": "Rent more computing", "text": "Training needs computing. Raise the rented units to {n}: they cost money every month, but the model is ready much earlier."},
+	{"id": "time", "name": "Let time run", "text": "The space bar starts and stops time, and the keys 1 to 4 set the speed. The eye shows a single working day."},
+	{"id": "vacancy", "name": "Look for help", "text": "Alone, everything takes long. Open a vacancy and interview somebody: only an interview shows what a person can really do."},
+	{"id": "hire", "name": "Hire somebody", "text": "Make an offer. Too low an offer ends the talk, and every salary has to be paid each month. Watch the runway at the top."},
+	{"id": "wait", "name": "Wait for the model", "text": "Engineering, training, evaluation: now it is \"{stage}\". The last speed button is the fastest. The training centre shows every detail."},
+	{"id": "sell", "name": "Turn the model into a product", "text": "Your first model is ready, and time has stopped for you. Customers pay for products, not for models: create one that runs on it."},
+	{"id": "live", "name": "Wait for your first customers", "text": "The team builds the product, then advertising brings customers. Let time run. Money at the top gets less until enough of them pay."},
+	{"id": "home", "name": "Read the dashboard", "text": "The first customers pay! The dashboard shows whether the company grows, and the advisor names what needs you most."},
+	{"id": "end", "name": "That was the whole circle", "text": "Research, data, model, product, customers, and then a better version of the model. Progress shows what the next stage asks for. When something new opens, a short tip appears here."},
+]
+## Shown once each, when it matters, after the last step.
+const TIPS := [
+	{"id": "outage", "go": "hosting", "name": "A service is down", "text": "Customers can't use it. Restarting is free but often doesn't help; moving to rented computing nearly always works."},
+	{"id": "money", "go": "finance", "name": "Money gets short", "text": "Loans are in Finance, shares are sold to investors. Renting less computing saves money at once."},
+	{"id": "contract", "go": "contracts", "name": "A client asks for you", "text": "Contracts pay a part when you sign and the rest on delivery. They help a young company through its first year."},
+	{"id": "again", "go": "models", "name": "Rivals don't wait", "text": "Customers leave when others have better models. Start a new version: it builds on the last one and needs less time."},
+	{"id": "stage", "go": "infra", "name": "A new stage", "text": "New departments, markets, hardware and investors are open now. A larger office has room for GPU rooms and more people."},
+	{"id": "full", "go": "campus", "name": "The office is nearly full", "text": "Build more offices, or a second floor: press Build and then the arrow up. The first room upstairs gets its stairs by itself."},
+	{"id": "centre", "go": "hardware", "name": "Your own data centre", "text": "In Hardware you can order a data centre now, or buy an empty site and design it yourself. Own cards cost much less than rented computing."},
+	{"id": "auto", "go": "autonomy", "name": "Helpers for daily work", "text": "Your results unlocked autonomy: managers may do some things by themselves. You choose which, and how much they may spend."},
+]
+const UNITS := 8.0
+## Steps that make no sense without an earlier one: whoever skips that skips them too.
+const NEEDS := {"build": ["plant", "order"], "plant": ["order"], "design": ["wait", "sell", "live"], "wait": ["sell", "live"], "sell": ["live"]}
+
+var app: App
+var strip: PanelContainer
+var mark: Control
+var target: Variant = null # the Control, or a Rect2 on the 3D world, that glows
+var _shown := ""
+var _reached := "" # the target that was scrolled into view
+var _tip := {}
+var _next := 0.0
+var _cheer := 0.0
+var _eye := []
+
+# ---------- what is remembered ----------
+
+static func state(w: Dictionary) -> Dictionary:
+	return w.get_or_add("guide", {"on": false, "step": 0, "seen": [], "base": {}})
+
+static func base(w: Dictionary) -> Dictionary:
+	return {"staff": w.staff.size(), "items": w.campus.items.size(), "topics": w.rnd.done.size(), "sets": w.datasets.size()}
+
+static func begin(w: Dictionary) -> void:
+	w["guide"] = {"on": true, "step": 0, "seen": [], "base": base(w)}
+
+static func index(id: String) -> int:
+	for i in STEPS.size():
+		if STEPS[i].id == id:
+			return i
+	return STEPS.size()
+
+func step() -> String:
+	var g := state(Game.w)
+	return STEPS[int(g.step)].id if g.on and int(g.step) < STEPS.size() else ""
+
+# ---------- parts ----------
+
+func _init(app_: App) -> void:
+	app = app_
+	strip = PanelContainer.new()
+	var s := Ui.box(Color("1b140e"), 0, Color.TRANSPARENT, Vector2(20, 9))
+	s.border_color = Ui.ACCENT
+	s.border_width_left = 4
+	strip.add_theme_stylebox_override("panel", s)
+	strip.z_index = 12 # stays readable while a form is open
+	strip.visible = false
+	strip.custom_minimum_size.y = 60
+	mark = Control.new()
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.z_index = 15
+	mark.draw.connect(_draw_mark)
+
+func height() -> float:
+	return strip.size.y if strip.visible else 0.0
+
+func _process(delta: float) -> void:
+	if not Game.running() or not strip.is_inside_tree():
+		return
+	mark.queue_redraw()
+	_next -= delta
+	_cheer = maxf(0.0, _cheer - delta)
+	if _next > 0.0:
+		return
+	_next = 0.12
+	if _cheer <= 0.0:
+		_think()
+
+func _think() -> void:
+	var w := Game.w
+	var g := state(w)
+	if not g.on:
+		_show("", {}, [])
+		target = null
+		return
+	if int(g.step) < STEPS.size():
+		var id: String = STEPS[int(g.step)].id
+		var back := _back(id)
+		if back != "":
+			g.step = index(back)
+			return
+		if _done(id):
+			_advance(true)
+			return
+		target = _at(id)
+		var s: Dictionary = STEPS[int(g.step)]
+		var vars := {}
+		if id == "cloud":
+			vars = {"n": int(UNITS)}
+		elif id == "wait":
+			vars = {"stage": "=" + {"building": "Engineering", "training": "Training", "evaluating": "Evaluation"}[w.programs[0].stage]}
+		_show("%s %s" % [id, vars], {"count": "%d / %d" % [int(g.step) + 1, STEPS.size()], "name": s.name, "text": s.text, "vars": vars},
+			[["Finish", func(): _advance(false), "main"]] if id == "end" else [["Skip", func(): _advance(false), ""], ["End the tutorial", stop, ""]])
+	else:
+		target = null
+		_tips(w, g)
+	_reach()
+
+## What is learned later. One at a time; going there counts as reading it.
+func _tips(w: Dictionary, g: Dictionary) -> void:
+	if _tip and app.screen == _tip.go and app._overlay == null and _tip.get("shown", 0.0) > 25.0:
+		_got_it()
+	if _tip and g.seen.has(_tip.id):
+		_tip = {}
+	for t in TIPS: # the most urgent stand first, and push others aside
+		if _tip and _tip.id == t.id:
+			break
+		if not g.seen.has(t.id) and _due(w, t.id):
+			_tip = t.duplicate()
+			break
+	if _tip.is_empty():
+		_show("", {}, [])
+		return
+	_tip["shown"] = _tip.get("shown", 0.0) + 0.12
+	if app.screen != _tip.go:
+		target = app._nav.get(_tip.go)
+	_show("tip-" + _tip.id, {"count": "", "name": _tip.name, "text": _tip.text, "vars": {}}, [["Show me", func(): app.go(_tip.go), "main"], ["Got it", _got_it, ""]])
+
+func _got_it() -> void:
+	if _tip:
+		state(Game.w).seen.append(_tip.id)
+	_tip = {}
+	_next = 0.0
+
+func _due(w: Dictionary, id: String) -> bool:
+	match id:
+		"outage": return w.outages.any(func(o): return o.state == "open")
+		"money": return Fin.runway(w) < 7.0
+		"contract": return w.contracts.any(func(c): return c.stage == "offer")
+		"again": return w.programs.is_empty() and w.models.size() == 1 and int(w.day) - int(w.models[0].day) > 60
+		"stage": return int(w.co.stage) >= 1
+		"full": return Centre.in_office(w) >= Campus.desk_room(w) - 1
+		"centre": return int(w.co.stage) >= 2 and w.infra.sites.is_empty()
+		"auto": return int(w.auto.unlocked) >= 1
+	return false
+
+func _advance(cheer: bool) -> void:
+	var g := state(Game.w)
+	var last: Dictionary = STEPS[int(g.step)]
+	var skipped: Array = g.get_or_add("skipped", [])
+	if not cheer:
+		skipped.append(last.id)
+		skipped.append_array(NEEDS.get(last.id, []))
+	g.step = int(g.step) + 1
+	while int(g.step) < STEPS.size() and skipped.has(STEPS[int(g.step)].id):
+		g.step = int(g.step) + 1
+	_eye = []
+	target = null
+	_next = 0.0
+	if cheer:
+		_cheer = 1.1
+		app._sounds.play("good")
+		_show("done-" + last.id, {"count": "%d / %d" % [int(g.step), STEPS.size()], "name": "Done: {step}", "text": "", "vars": {"step": "=" + last.name}, "good": true}, [])
+	if int(g.step) >= STEPS.size():
+		_learned()
+	elif STEPS[int(g.step)].id in ["sell", "home"]: # reading costs no money
+		Game.set_speed(0)
+
+## The tutorial ends, and no tips follow. It can be started again in the settings.
+func stop() -> void:
+	state(Game.w).on = false
+	_learned()
+	_think()
+
+func _learned() -> void:
+	if not Game.settings.get("guided", false):
+		Game.settings["guided"] = true
+		Game.save_settings()
+
+# ---------- the steps ----------
+
+## A step whose ground was taken away: back to the one that prepares it.
+func _back(id: String) -> String:
+	var w := Game.w
+	match id:
+		"plant", "order":
+			if not app.world.builder.on and w.campus.items.size() <= int(state(w).base.items):
+				return "build"
+			if id == "order" and app.world.builder.on and not app.world.builder.dirty():
+				return "plant"
+		"wait":
+			if w.programs.is_empty() and w.models.is_empty():
+				return "design"
+		"live":
+			if w.products.is_empty():
+				return "sell"
+	return ""
+
+func _done(id: String) -> bool:
+	var w := Game.w
+	var b: Dictionary = state(w).base
+	var v: WorldView = app.world
+	match id:
+		"look":
+			var now := [v.rig.goal, v.rig.yaw, v.rig.far]
+			if _eye.is_empty():
+				_eye = now
+			return int(now[0].distance_to(_eye[0]) > 1.5) + int(absf(now[1] - _eye[1]) > 0.15) + int(absf(now[2] - _eye[2]) > 1.5) >= 2
+		"person": return v.chosen.kind == "person"
+		"build": return v.builder.on or w.campus.items.size() > int(b.items)
+		"plant": return v.builder.on and v.builder.draft.items.size() > int(b.items) or w.campus.items.size() > int(b.items)
+		"order": return not v.builder.on and w.campus.items.size() > int(b.items)
+		"research": return w.rnd.active != "" or w.rnd.done.size() > int(b.topics)
+		"data": return not w.data_jobs.is_empty() or w.datasets.size() > int(b.sets) or w.datasets.any(func(d): return d.versions.size() > 1)
+		"design": return not (w.programs.is_empty() and w.models.is_empty())
+		"cloud": return w.infra.cloud + Infra.reserved_cu(w) + Infra.owned_cu(w) >= UNITS
+		"time": return Game.speed > 0
+		"vacancy": return w.staff.size() > int(b.staff) or w.candidates.any(func(c): return c.interviewed)
+		"hire": return w.staff.size() > int(b.staff)
+		"wait": return not w.models.is_empty()
+		"sell": return not w.products.is_empty()
+		"live": return w.products.any(func(p): return p.stage == "live" and p.customers >= 10.0)
+		"home": return app.screen == "home"
+	return false
+
+## What to click next, from wherever the player is.
+func _at(id: String) -> Variant:
+	var w := Game.w
+	var v: WorldView = app.world
+	match id:
+		"person":
+			if app.screen != "campus": return app._nav.campus
+			if v.level != 0: return button("One floor down (Page Down)")
+			for e in w.staff:
+				var p: Dictionary = v.crowd.people.get(int(e.id), {})
+				if p and p.node.visible and (e.role != "ceo" or w.staff.size() == 1):
+					var a := v.rig.camera.unproject_position(p.node.position + Vector3(0, 1.9, 0))
+					var z := v.rig.camera.unproject_position(p.node.position + Vector3(0, 0.1, 0))
+					return Rect2(a.x, a.y, 0, z.y - a.y).grow_individual(20, 6, 20, 4)
+		"build": return button("Build") if app.screen == "campus" else app._nav.campus
+		"plant":
+			var b := v.builder
+			if b.tool != "item": return button("Furniture")
+			if app.ui_state.get("shelf", "work") != "decor": return button("Decoration")
+			if b.option != "plant": return button("Large plant")
+			return _free_place(b)
+		"order": return button("Order the work")
+		"research": return button("Research now") if app.screen == "research" else app._nav.research
+		"data": return button("Clean") if app.screen == "data" else app._nav.data
+		"design":
+			if app.screen == "design": return button("Start the programme")
+			return button("New model programme") if app.screen == "models" else app._nav.models
+		"cloud": return button("+") if app.screen == "hardware" else app._nav.hardware
+		"time": return app._top_parts.speeds[2]
+		"vacancy":
+			if app.screen != "hiring": return app._nav.hiring
+			return button("Interview") if w.candidates else button("Open the vacancy")
+		"hire":
+			if app._overlay != null: return button("Send the offer")
+			if app.screen != "hiring": return app._nav.hiring
+			return button("Make an offer") if w.candidates else button("Open the vacancy")
+		"wait", "live": return app._top_parts.speeds[4] if Game.speed < 4 else null
+		"sell":
+			if app._overlay != null: return button("Start building")
+			return button("New product") if app.screen == "products" else app._nav.products
+		"home": return app._nav.home
+	return null
+
+## Where a plant may stand: the free cell closest to a desk, and not behind a panel.
+func _free_place(b: Builder) -> Variant:
+	var v: WorldView = app.world
+	var c := b.draft
+	var map := Campus.map(c)
+	var desks: Array = c.items.filter(func(i): return i.kind == "desk" and int(i.floor) == v.level)
+	var best := Vector3i(0, -1, 0)
+	var near := 1e9
+	var size := app.get_viewport_rect().size
+	var open := Rect2(222, strip.get_global_rect().end.y + 10.0, size.x - 232.0, size.y - strip.get_global_rect().end.y - 20.0)
+	var panels := app._stage.find_children("*", "PanelContainer", true, false).filter(func(p): return p.is_visible_in_tree()).map(func(p): return p.get_global_rect().grow(8.0))
+	for r in c.rooms:
+		if int(r.floor) != v.level or r.kind != "office":
+			continue
+		for cell in r.cells:
+			var d := 0.0
+			for i in desks.slice(0, 8):
+				d += Vector2(i.x + 1, i.z + 1).distance_to(Vector2(cell.x, cell.z))
+			var seen := v.rig.camera.unproject_position(Vector3(cell.x + 0.5, cell.y * Building.STOREY, cell.z + 0.5))
+			if not open.has_point(seen) or panels.any(func(p): return p.has_point(seen)):
+				d += 10000.0
+			if d < near and Campus.fits(c, map, "plant", cell.x, cell.z, 0, 0, v.level) == "":
+				near = d
+				best = cell
+	if best.y < 0:
+		return null
+	var out := Rect2()
+	for k in 4:
+		var p := v.rig.camera.unproject_position(Vector3(best.x + k % 2, best.y * Building.STOREY, best.z + k / 2))
+		out = Rect2(p, Vector2.ZERO) if k == 0 else out.expand(p)
+	return out
+
+## The button with that text, tooltip or name: in the open form if there is one, otherwise on the screen.
+func button(text: String) -> Variant:
+	return _search(app._overlay if app._overlay != null else app, text, T.t(text))
+
+func _search(n: Node, text: String, shown: String) -> Variant:
+	if n == strip or n is Control and not n.visible:
+		return null
+	if n is Button and not n.disabled and (n.text == shown or (n.text == "" and n.tooltip_text == shown) or n.get_meta("name", "") == text):
+		return n
+	for c in n.get_children():
+		var found: Variant = _search(c, text, shown)
+		if found != null:
+			return found
+	return null
+
+# ---------- on the screen ----------
+
+func _show(key: String, s: Dictionary, acts: Array) -> void:
+	if key == _shown:
+		return
+	_shown = key
+	for c in strip.get_children():
+		strip.remove_child(c)
+		c.queue_free()
+	strip.visible = key != ""
+	if key != "":
+		var words := Ui.col([Ui.strong(s.name, s.vars, 15, Ui.GOOD if s.has("good") else Ui.INK)], 1)
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		if s.text != "":
+			words.add_child(Ui.para(s.text, s.vars, 14, Color("d9dee5")))
+		var row := Ui.row([], 16)
+		if s.count != "":
+			var n := Ui.text(s.count, {}, 14, Ui.LINK, Ui.bold)
+			n.custom_minimum_size.x = 52
+			n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(n)
+		row.add_child(words)
+		for a in acts:
+			row.add_child(Ui.button(a[0], a[1], a[2]))
+		strip.add_child(row)
+	if app.screen == "campus":
+		app._dirty = true # the view fits into what is left
+
+## Scrolls to the target, once: afterwards the player may look elsewhere.
+func _reach() -> void:
+	if not target is Control or not is_instance_valid(target):
+		return
+	var key := "%s %s" % [_shown, target.text if target is Button else str(target)]
+	if key == _reached:
+		return
+	_reached = key
+	var s := _roll(target)
+	if s:
+		s.ensure_control_visible.call_deferred(target)
+
+static func _roll(c: Node) -> ScrollContainer:
+	while c != null and not c is ScrollContainer:
+		c = c.get_parent()
+	return c
+
+## Where the glow is, or an empty rectangle.
+func glow() -> Rect2:
+	if not strip.visible or target == null:
+		return Rect2()
+	if target is Rect2:
+		return target if app._overlay == null and app.screen == "campus" else Rect2()
+	if not is_instance_valid(target) or not target.is_visible_in_tree() or (app._overlay != null and not app._overlay.is_ancestor_of(target)):
+		return Rect2()
+	var r: Rect2 = target.get_global_rect()
+	var s := _roll(target)
+	return r.intersection(s.get_global_rect()) if s else r
+
+func _draw_mark() -> void:
+	var r := glow()
+	if not r.has_area():
+		return
+	var t := fmod(Time.get_ticks_msec() / 1000.0, 1.4) / 1.4
+	mark.draw_style_box(Ui.box(Color(Ui.ACCENT, 0.10), 9, Color(Ui.ACCENT, 0.95), Vector2.ZERO, 2), r.grow(4.0))
+	mark.draw_style_box(Ui.box(Color.TRANSPARENT, 12, Color(Ui.ACCENT, 0.7 * (1.0 - t)), Vector2.ZERO, 3), r.grow(4.0 + t * 13.0))

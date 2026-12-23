@@ -1,0 +1,6 @@
+# Godot itself and what it needs to export: see README.md, "Building"
+tools/godot/
+build/
+game/.godot/
+__pycache__/
+*.pyc
