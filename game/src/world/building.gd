@@ -9,7 +9,7 @@ const THICK := 0.16
 const CAP := Color("14171c")
 const FACADE := Color("77808f", 0.0)
 const FLOORS := {"carpet": 0.0, "stone": 1.0, "wood": 2.0, "tile": 3.0, "concrete": 4.0}
-const FLOOR_COLOR := {"office": Color("4f8f92"), "hall": Color("b07a5c"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("c7c9bd"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92")}
+const FLOOR_COLOR := {"office": Color("4f8f92"), "hall": Color("b07a5c"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("c7c9bd"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92"), "class": Color("7d8f6e"), "gym": Color("4f5a66")}
 
 const STOREY := 3.0 # from one floor to the next
 const ROOF := Color("868b90")
@@ -25,6 +25,7 @@ var _map := {}
 var _kinds := {}
 var _doors := [] # of the floor being built: [{node, leaf, kind, pos, open}]
 var _node: Node3D
+var _rotors := [] # blades of wind turbines, which turn
 var _made := {} # finished meshes, so that floors which stay as they are need no new one
 
 func show_campus(c: Dictionary) -> void:
@@ -41,7 +42,7 @@ func refresh() -> void:
 		f.node.queue_free()
 	_floors = []
 	var top := Campus.floors(campus)
-	for f in (top if roofed else mini(level + 1, top)):
+	for f in (top + 1 if roofed or level >= top else level + 1): # what lies on the highest roof has a level of its own
 		_node = Node3D.new()
 		_node.position.y = f * STOREY
 		add_child(_node)
@@ -75,7 +76,7 @@ func _key(f: int, closed: bool) -> int:
 				out.append([e, d[e]])
 		return out
 	return hash([f, closed, low, campus.rooms.filter(func(r): return int(r.floor) == f or (closed and int(r.floor) == f + 1)).map(func(r): return [r.id, r.kind, r.cells]), on.call(campus.walls), on.call(campus.holes),
-		campus.items.filter(func(i): return Build.ITEMS[i.kind].has("climb")).map(func(i): return [i.id, i.kind, i.x, i.z, i.rot, i.floor]), _map.shaft.keys().filter(func(cell): return cell.y == f)])
+		campus.items.filter(func(i): return Build.ITEMS[i.kind].has("climb")).map(func(i): return [i.id, i.kind, i.x, i.z, i.rot, i.floor]), _map.shaft.keys().filter(func(cell): return cell.y == f), campus.items.filter(func(i): return int(i.floor) == f + 1 and Build.ITEMS[i.kind].get("roof", false)).map(func(i): return [i.x, i.z, i.rot]) if closed else []])
 
 ## Frames, doors and lift doors of a floor.
 func _add_doors(f: int, closed: bool) -> void:
@@ -227,7 +228,7 @@ func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 		for dx in range(-2, 2):
 			for dz in range(-1, 1):
 				var cell := Vector3i(mid.x + dx, f, mid.y + dz)
-				free = free and _map.room.get(cell, 0) == int(r.id) and not _map.room.has(cell + up)
+				free = free and _map.room.get(cell, 0) == int(r.id) and not _map.room.has(cell + up) and not _map.item.has(cell + up)
 		if free:
 			var at := Vector3(mid.x, STOREY, mid.y)
 			if int(r.id) % 3 == 0:
@@ -420,6 +421,9 @@ static func look_of(i: Dictionary) -> int:
 
 func show_items() -> void:
 	_where = {}
+	for x in _rotors:
+		x.node.queue_free()
+	_rotors = []
 	_map = Campus.map(campus)
 	for f in _floors.size():
 		var groups := {}
@@ -447,7 +451,21 @@ func show_items() -> void:
 				var i: Dictionary = list[x]
 				mm.set_instance_transform(x, place_of(i.kind, i.x, i.z, i.rot))
 				_where[int(i.id)] = [mm, x]
+				if Works.HUBS.has(i.kind):
+					_add_rotor(i, _floors[f].node)
 				mm.set_instance_custom_data(x, _state.get(int(i.id), _rest(i)))
+
+func _add_rotor(i: Dictionary, parent: Node3D) -> void:
+	var n := MeshInstance3D.new()
+	n.mesh = Works.rotor(i.kind)
+	var hub: Array = Works.HUBS[i.kind]
+	n.transform = place_of(i.kind, i.x, i.z, i.rot) * Transform3D(Basis(Vector3(0, 0, 1), int(i.id) * 0.9), Vector3(0, hub[0], hub[1]))
+	parent.add_child(n)
+	_rotors.append({"node": n, "fast": 3.4 / sqrt(hub[2])})
+
+func blow(wind: float, delta: float) -> void:
+	for x in _rotors:
+		x.node.rotate_object_local(Vector3(0, 0, 1), -wind * x.fast * delta)
 
 func _rest(i: Dictionary) -> Color:
 	return Color(0.0, fmod(int(i.id) * 0.137, 1.0), 0.5, 0)

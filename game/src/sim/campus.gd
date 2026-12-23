@@ -291,6 +291,8 @@ static func add_room(c: Dictionary, kind: String, x: int, z: int, w: int, d: int
 		var all := cells_of(i.kind, i.x, i.z, i.floor, i.rot)
 		for cell in all:
 			n += 1 if inside.has(cell) else 0
+		if n > 0 and Build.ITEMS[i.kind].get("out", false):
+			return "Something stands outside there. Remove it first."
 		if n > 0 and n < all.size():
 			return "Furniture stands where the wall would be."
 		if n > 0 and not allowed.call(i.kind):
@@ -570,8 +572,40 @@ static func add_hole(c: Dictionary, e: Vector4i, kind: String) -> String:
 	return ""
 
 ## "" when the item fits there. ignore: the item itself, when it is being moved.
+## Is there anything against this piece, room or blueprint for this company? "" or why not.
+static func offered(w: Dictionary, x: Dictionary) -> String:
+	if int(x.get("stage", 0)) > int(w.co.stage):
+		return "That opens at a later company stage."
+	if not Era.open(x):
+		return "That isn't on the market yet." if Era.year < x.get("year", 0.0) else "Nobody makes that any more."
+	if x.has("topic") and not w.rnd.done.has(x.topic):
+		return "That needs a research topic first."
+	return ""
+
+## Outside, on free land or on a flat roof.
+static func _fits_outside(c: Dictionary, m: Dictionary, kind: String, x: int, z: int, rot: int, ignore: int, level: int) -> String:
+	var roof: bool = Build.ITEMS[kind].get("roof", false)
+	if level > 0 and not roof:
+		return "That stands on the ground, outside."
+	for cell in cells_of(kind, x, z, level, rot):
+		if m.room.has(cell):
+			return "That stands outside, on free land or on a roof." if roof else "That stands on the ground, outside."
+		if level > 0:
+			if not m.room.has(cell - Vector3i(0, 1, 0)):
+				return "There is no roof below it."
+		elif not on_land(c, cell.x, cell.z):
+			return "You don't own that land."
+		if m.keep.has(cell) or m.keep.has(cell - Vector3i(0, 0, 1)):
+			return "That would block a door."
+		var other: int = m.item.get(cell, 0)
+		if other != 0 and other != ignore or m.shaft.has(cell):
+			return "Something else stands there."
+	return ""
+
 static func fits(c: Dictionary, m: Dictionary, kind: String, x: int, z: int, rot: int, ignore := 0, level := 0) -> String:
 	var k: Dictionary = Build.ITEMS[kind]
+	if k.get("out", false):
+		return _fits_outside(c, m, kind, x, z, rot, ignore, level)
 	var cells := cells_of(kind, x, z, level, rot)
 	var home: int = m.room.get(cells[0], 0)
 	if home == 0:
@@ -650,6 +684,8 @@ static func place(c: Dictionary, kind: String, x: int, z: int, rot: int, stage :
 		return "That belongs in a data centre."
 	if int(Build.ITEMS[kind].get("stage", 0)) > stage:
 		return "That opens at a later company stage."
+	if stage < 99 and not Era.open(Build.ITEMS[kind]):
+		return "That isn't on the market yet." if Era.year < Build.ITEMS[kind].get("year", 0.0) else "Nobody makes that any more."
 	if m.is_empty():
 		m = map(c)
 	var err := fits(c, m, kind, x, z, rot, 0, level)
@@ -692,7 +728,8 @@ static func demolish(c: Dictionary, id: int) -> String:
 		return "Another floor stands on this room. Remove that one first."
 	if c.items.any(func(i): return Build.ITEMS[i.kind].get("fixed", false) and mine.has(Vector3i(i.x, i.floor, i.z))):
 		return "The server cabinet in this room belongs to the building. Move it first."
-	c.items = c.items.filter(func(i): return not mine.has(Vector3i(i.x, i.floor, i.z)))
+	# what stood on its roof goes too
+	c.items = c.items.filter(func(i): return not mine.has(Vector3i(i.x, i.floor, i.z)) and not (Build.ITEMS[i.kind].get("out", false) and int(i.floor) > 0 and cells_of(i.kind, i.x, i.z, int(i.floor) - 1, i.rot).any(func(cell): return mine.has(cell))))
 	c.rooms.erase(r)
 	tidy(c)
 	return ""
@@ -723,6 +760,10 @@ static func stamp(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, stage 
 			1: at = Vector2i(d - i[2] - id, i[1])
 			2: at = Vector2i(w - i[1] - iw, d - i[2] - id)
 			3: at = Vector2i(i[2], w - i[1] - iw)
+		if Build.ITEMS[i[0]].get("wall", false): # hanging things don't share their wall with a window
+			for e in _back_edges(i[0], x + at.x, z + at.y, level, (int(i[3]) + rot) % 4):
+				if c.holes.get(e, "") in ["window", "pane"]:
+					c.holes.erase(e)
 		place(c, i[0], x + at.x, z + at.y, (int(i[3]) + rot) % 4, 99, m, level) # what a door blocks is left out
 	return ""
 
@@ -773,6 +814,31 @@ static func reach(c: Dictionary, m: Dictionary) -> Dictionary:
 
 ## What is wrong with a layout: [text, vars, cell], or [] when people can work in it.
 static func trouble(w: Dictionary, c: Dictionary) -> Array:
+	var ways := trouble_ways(c)
+	if ways:
+		return ways
+	var f := measure(c)
+	# no machines without cooling
+	if f.chilled <= 0.0 and c.get("gift", {}).get("cool", 0.0) <= 0.0:
+		for h in f.halls:
+			if h.racks > 0 and h.air + h.liquid <= 0.0 and h.bath < h.load:
+				var r := room(c, int(h.id))
+				return ["This room has racks and no cooling: {room}. Put a cooling unit in.", {"room": label(c, r)}, r.cells[r.cells.size() / 2]]
+	var slots := Infra.slots(w)
+	var s := Centre.find(w, int(c.get("site", 0)))
+	if s:
+		slots += Centre.powered(f) * Build.RACK_CARDS - Centre.slots(s)
+	else:
+		slots += (f.racks + int(c.away.racks) - int(w.infra.places)) * Build.RACK_CARDS
+	if Infra.cards(w) > slots:
+		return ["Your {n} graphics cards need more rack places than that.", {"n": Infra.cards(w)}, null]
+	var tb: float = Infra.storage(w) + f.tb - (s.fx.tb if s else w.campus.fx.get("tb", 0))
+	if Infra.storage_used(w) > tb and tb < Infra.storage(w):
+		return ["Your datasets and models need more storage than that.", {}, null]
+	return []
+
+## Can people get everywhere?
+static func trouble_ways(c: Dictionary) -> Array:
 	var m := map(c)
 	var way := reach(c, m)
 	if way.is_empty():
@@ -786,18 +852,6 @@ static func trouble(w: Dictionary, c: Dictionary) -> Array:
 		var list := seats(i)
 		if list and not list.any(func(s): return way.has(s.cell) or DIRS.any(func(d): return way.has(s.cell + d) and m.room.get(s.cell + d, 0) == m.room.get(s.cell, -1))):
 			return ["Nobody can reach this: {thing}.", {"thing": "=" + Build.ITEMS[i.kind].name}, Vector3i(i.x, i.floor, i.z)]
-	var f := measure(c)
-	var slots := Infra.slots(w)
-	var s := Centre.find(w, int(c.get("site", 0)))
-	if s:
-		slots += Centre.powered(f) * Build.RACK_CARDS - Centre.slots(s)
-	else:
-		slots += (f.racks + int(c.away.racks) - int(w.infra.places)) * Build.RACK_CARDS
-	if Infra.cards(w) > slots:
-		return ["Your {n} graphics cards need more rack places than that.", {"n": Infra.cards(w)}, null]
-	var tb: float = Infra.storage(w) + f.tb - (s.fx.tb if s else w.campus.fx.get("tb", 0))
-	if Infra.storage_used(w) > tb and tb < Infra.storage(w):
-		return ["Your datasets and models need more storage than that.", {}, null]
 	return []
 
 # ---------- what it costs ----------
@@ -813,7 +867,7 @@ static func _count(c: Dictionary) -> Dictionary:
 
 ## Under what a piece stands in the books.
 static func _asset(kind: String) -> String:
-	if Build.ITEMS[kind].get("at", "") == "site":
+	if Build.ITEMS[kind].get("at", "") == "site" or (Build.ITEMS[kind].group in ["energy", "cool"] and not kind in ["cooling", "power"]):
 		return "machine"
 	return {"desk": "desk", "boss": "desk", "rack": "place"}.get(kind, "furniture")
 
@@ -887,6 +941,12 @@ static func build(w: Dictionary, draft: Dictionary, at := 0) -> String:
 	var wrong := trouble(w, draft)
 	if wrong:
 		return T.t(wrong[0], wrong[1])
+	var had: Dictionary = _count(now).items
+	for i in draft.items:
+		if not had.has(int(i.id)):
+			var why := offered(w, Build.ITEMS[i.kind])
+			if why != "" and not Build.ITEMS[i.kind].get("fixed", false):
+				return why
 	var b := bill(w, now, draft)
 	if b.building + b.furniture > 0.0 and not Fin.can_pay(w, b.total):
 		return "There isn't enough cash for that."
@@ -942,8 +1002,10 @@ static func settle(w: Dictionary) -> void:
 ## What the layout offers: counts, and the effects on people.
 static func measure(c: Dictionary) -> Dictionary:
 	var m := map(c)
-	var f := {"desks": 0, "racks": 0, "labs": 0, "m2": 0.0, "work_m2": 0.0, "meet": 0, "rest": 0.0, "comfort": 50.0, "cool": 0, "ups": 0,
-		"load": 0, "feeds": 0, "chill": 0, "net": 0, "tb": 0, "watch": 0, "guard": 0, "mend": 0, "spares": 0}
+	var f := {"desks": 0, "racks": 0, "labs": 0, "m2": 0.0, "work_m2": 0.0, "meet": 0, "rest": 0.0, "comfort": 50.0, "ups": 0,
+		"load": 0, "feeds": 0, "net": 0, "tb": 0, "watch": 0, "guard": 0, "mend": 0, "spares": 0, "school": 0, "teach": 0, "tower": 0, "green": 0.0,
+		"kw": 0.0, "chilled": 0.0, "kwp": 0.0, "kwh": 0.0, "wind": 0.0, "steady": 0.0, "halls": []}
+	var halls := {}
 	var per := {}
 	for r in c.rooms:
 		per[int(r.id)] = {"kind": r.kind, "m2": r.cells.size(), "desks": 0, "nice": 0.0, "benches": 0, "windows": []}
@@ -959,15 +1021,32 @@ static func measure(c: Dictionary) -> Dictionary:
 	var desks := []
 	for i in c.items:
 		var k: Dictionary = Build.ITEMS[i.kind]
-		var p: Dictionary = per.get(m.room.get(Vector3i(i.x, i.floor, i.z), 0), {})
+		for x in ["feeds", "kw", "chilled", "tower", "kwp", "kwh", "wind", "steady", "green"]: # these count wherever they stand
+			if k.has(x):
+				f[x] += k[x]
+		if k.get("out", false):
+			f.ups += int(k.get("ups", 0))
+			continue
+		var home: int = m.room.get(Vector3i(i.x, i.floor, i.z), 0)
+		var p: Dictionary = per.get(home, {})
 		if p.is_empty():
 			continue
+		if k.has("load") or i.kind in ["rack", "locker"] or k.has("air") or k.has("liquid") or k.has("contain") or k.has("suppress"):
+			if not halls.has(home):
+				halls[home] = {"id": home, "m2": p.m2, "load": 0.0, "racks": 0, "bath": 0.0, "air": 0.0, "cover": 0.0, "cop": 0.0, "row": 0.0, "contain": 0.0, "liquid": 0.0, "suppress": 0}
+			var h: Dictionary = halls[home]
+			var own: float = k.get("load", 1.0 if i.kind in ["rack", "locker"] else 0.0)
+			h.load += own
+			h.racks += 1 if own > 0.0 and i.kind != "locker" else 0
+			h.bath += own if k.has("bath") else 0.0
+			h.cop += k.get("air", 0.0) * k.get("cop", 0.0)
+			for x in ["air", "cover", "row", "contain", "liquid", "suppress"]:
+				h[x] += k.get(x, 0)
 		p.nice += k.get("comfort", 0.0)
 		f.meet += int(k.get("meet", 0)) if p.kind in ["meeting", "exec"] else int(k.get("meet", 0)) / 2
 		f.rest += k.get("rest", 0.0) * (1.0 if p.kind == "break" else 0.6)
-		f.cool += int(k.get("cool", 0))
 		f.ups += int(k.get("ups", 0))
-		for x in ["load", "feeds", "chill", "net", "tb", "mend", "spares"]:
+		for x in ["load", "net", "tb", "mend", "spares", "school", "teach"]:
 			if k.has(x):
 				f[x] += int(k[x])
 		if k.has("watch"):
@@ -984,6 +1063,21 @@ static func measure(c: Dictionary) -> Dictionary:
 	for id in per:
 		if per[id].kind == "lab" and per[id].m2 >= 24 and per[id].benches >= 2:
 			f.labs += 1
+	var gift: Dictionary = c.get("gift", {})
+	f.kw += gift.get("kw", 0.0)
+	for id in halls:
+		var h: Dictionary = halls[id]
+		if h.load <= 0.0:
+			continue # cooled, but nothing in it
+		h.cop = h.cop / h.air if h.air > 0.0 else 3.0
+		f.halls.append(h)
+	if gift.get("cool", 0.0) > 0.0:
+		var all := 0.0
+		for h in f.halls:
+			all += h.load
+		for h in f.halls:
+			h.liquid += gift.cool * h.load / all
+	f.rest += f.green * 0.8
 	if desks:
 		var sum := 0.0
 		var lifted := {} # floors a lift stops at
@@ -1001,6 +1095,7 @@ static func measure(c: Dictionary) -> Dictionary:
 			d[0]["comfort"] = clampf(v, 0.0, 100.0)
 			sum += d[0].comfort
 		f.comfort = sum / desks.size()
+	f["sig"] = f.hash()
 	return f
 
 # ---------- people and their desks ----------
@@ -1249,7 +1344,8 @@ static func add_racks(w: Dictionary, n: int) -> void:
 		if id == 0:
 			break
 		var b := box_of(room(c, id))
-		place(c, "cooling", b.position.x, b.position.y, 0)
+		for n_ in maxi(1, ceili(b.get_area() / 60.0)): # one unit for each 60 square metres
+			place(c, "cooling", b.position.x + n_ * 2, b.position.y, 0) # behind the first row
 		if left >= 24:
 			place(c, "cooling", b.position.x, b.end.y - 1, 0)
 			place(c, "power", b.end.x - 1, b.position.y, 0)

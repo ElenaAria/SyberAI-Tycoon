@@ -463,9 +463,15 @@ static func centres(t: Node) -> void:
 		t.ok(Campus.trouble(w, s.plan).is_empty(), "%s: everybody gets everywhere: %s" % [kind, Campus.trouble(w, s.plan)])
 		t.ok(Centre.slots(s) == int(Ai.SITES[kind].slots), "%s holds what its description says: %d" % [kind, Centre.slots(s)])
 		if Centre.slots(s) > 0:
-			t.near(Centre.energy(s.fx), Ai.SITES[kind].power, "%s: price of energy" % kind, 0.02)
 			t.near(Centre.steady(w, s), Ai.SITES[kind].steady, "%s: fewer failures" % kind, 0.02)
-			t.ok(Centre.cooled(s) == 1.0 and Centre.unlinked(w) == 0.0 and Centre.hot(w) == 0.0, "%s has enough cooling and switches" % kind)
+			t.ok(Centre.unlinked(w) == 0.0, "%s has enough switches" % kind)
+			# full of good cards, it stays cool and has the power for them
+			w.infra.gpus = {"k4": Infra.slots(w)}
+			w.energy.extra = 5000.0
+			w.energy.util = 1.0
+			var o := Energy.place(w, int(s.id))
+			t.ok(o.temp < 27.0 and o.work == 1.0 and o.lit == 1.0 and o.pue > 1.05 and o.pue < 1.6, "%s runs %d cards at %.1f degrees with %d kW, PUE %.2f" % [kind, Centre.slots(s), o.temp, o.draw, o.pue])
+			t.ok(o.draw < Ai.SITES[kind].kw, "%s needs no more than its agreement asks for" % kind)
 	# what belongs where
 	var y := with_site(t, "plot")
 	var w: Dictionary = y[0]
@@ -513,7 +519,10 @@ static func centre_work(t: Node) -> void:
 	w.infra.ram = Infra.ram_need(w)
 	var cu := Infra.capacity(w)
 	var steady := Infra.steady(w)
-	var price := Infra.energy_factor(w)
+	w.energy.util = 1.0
+	w.energy.extra = 5000.0
+	var id := int(s.id)
+	var temp: float = Energy.place(w, id).temp
 	var speed := Infra.scaling(w, 64)
 	var without := func(kind: String) -> Dictionary:
 		var v: Dictionary = w.duplicate(true)
@@ -523,7 +532,7 @@ static func centre_work(t: Node) -> void:
 		return v
 	t.ok(Infra.capacity(without.call("chiller")) < cu * 0.9, "without chillers the cards run slower")
 	t.ok(Infra.steady(without.call("chiller")) < steady, "and break sooner")
-	t.ok(Infra.energy_factor(without.call("chiller")) > price + 0.05, "and energy costs more")
+	t.ok(Energy.place(without.call("chiller"), id).temp > temp + 10.0, "because the halls get hot: %.0f instead of %.0f degrees" % [Energy.place(without.call("chiller"), id).temp, temp])
 	t.ok(Infra.steady(without.call("generator")) < steady, "without a generator there are more outages")
 	t.ok(Infra.scaling(without.call("switch"), 64) < speed, "without core switches large runs wait")
 	t.ok(Infra.slots(without.call("trafo")) == Infra.slots(w) - 1536, "without transformers there is no room for cards")
@@ -548,6 +557,8 @@ static func centre_work(t: Node) -> void:
 	t.ok(World.validate(w) == "" and w.co.over == "", "200 days with a data centre: " + World.validate(w))
 	# building one takes its time
 	var y: Dictionary = AiTests.rich(t, 3)
+	t.ok(Infra.build_site(y, "hall", y.co.region) != "", "no data centre without an agreement with the grid operator")
+	t.ok(Energy.sign_grid(y, "small", y.co.region) == "", "the agreement is signed")
 	t.ok(Infra.build_site(y, "hall", y.co.region) == "" and Centre.plan(y, int(y.infra.sites[0].id)).is_empty(), "a building site can't be visited yet")
 	var room := Infra.slots(y)
 	t.days(y, 46)

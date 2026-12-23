@@ -30,12 +30,14 @@ const STEPS := [
 ## Shown once each, when it matters, after the last step.
 const TIPS := [
 	{"id": "outage", "go": "hosting", "name": "A service is down", "text": "Customers can't use it. Restarting is free but often doesn't help; moving to rented computing nearly always works."},
+	{"id": "heat", "go": "energy", "name": "A server room gets hot", "text": "Its cards slow down, and above 42 degrees they switch off. Build more cooling, or let the cards work in economy mode."},
 	{"id": "money", "go": "finance", "name": "Money gets short", "text": "Loans are in Finance, shares are sold to investors. Renting less computing saves money at once."},
 	{"id": "contract", "go": "contracts", "name": "A client asks for you", "text": "Contracts pay a part when you sign and the rest on delivery. They help a young company through its first year."},
 	{"id": "again", "go": "models", "name": "Rivals don't wait", "text": "Customers leave when others have better models. Start a new version: it builds on the last one and needs less time."},
 	{"id": "stage", "go": "infra", "name": "A new stage", "text": "New departments, markets, hardware and investors are open now. A larger office has room for GPU rooms and more people."},
 	{"id": "full", "go": "campus", "name": "The office is nearly full", "text": "Build more offices, or a second floor: press Build and then the arrow up. The first room upstairs gets its stairs by itself."},
-	{"id": "centre", "go": "hardware", "name": "Your own data centre", "text": "In Hardware you can order a data centre now, or buy an empty site and design it yourself. Own cards cost much less than rented computing."},
+	{"id": "centre", "go": "hardware", "name": "Your own data centre", "text": "Order a data centre in Hardware, or buy an empty site and design it yourself. The grid operator has to agree first: you can sign right there."},
+	{"id": "energy", "go": "energy", "name": "Electricity costs money", "text": "Your own cards need electricity twice: to work and to be cooled. The energy screen shows where it goes. Panels on the roof lower the bill."},
 	{"id": "auto", "go": "autonomy", "name": "Helpers for daily work", "text": "Your results unlocked autonomy: managers may do some things by themselves. You choose which, and how much they may spend."},
 ]
 const UNITS := 8.0
@@ -166,6 +168,8 @@ func _due(w: Dictionary, id: String) -> bool:
 	match id:
 		"outage": return w.outages.any(func(o): return o.state == "open")
 		"money": return Fin.runway(w) < 7.0
+		"heat": return Energy.state(w).temp > 30.0
+		"energy": return Infra.cards(w) >= 8
 		"contract": return w.contracts.any(func(c): return c.stage == "offer")
 		"again": return w.programs.is_empty() and w.models.size() == 1 and int(w.day) - int(w.models[0].day) > 60
 		"stage": return int(w.co.stage) >= 1

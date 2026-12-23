@@ -112,7 +112,7 @@ static func hardware(t: Node) -> void:
 	# a building of its own
 	var slots := Infra.slots(w)
 	t.ok(Infra.build_site(w, "centre", "pacific") != "", "a data centre needs an office in the region")
-	t.ok(Infra.build_site(w, "centre", w.co.region) == "", "a data centre is begun")
+	t.ok(Infra.build_site(w, "centre", w.co.region) != "" and Energy.sign_grid(w, "middle", w.co.region) == "" and Infra.build_site(w, "centre", w.co.region) == "", "a data centre is begun once the grid operator has agreed")
 	t.ok(Infra.slots(w) == slots, "it holds nothing while it's being built")
 	t.days(w, 95)
 	t.ok(Infra.slots(w) == slots + 1536, "and 1,536 cards afterwards")
@@ -225,7 +225,7 @@ static func laboratory(t: Node) -> void:
 		t.ok(C.TOPICS.has(id), "topic: " + id)
 	for id in C.TOPICS:
 		var x: Dictionary = C.TOPICS[id]
-		t.ok(["cap", "data", "eval", "train", "serve", "ux", "abroad", "media", "robot", "health", "risk", "rp", "label", "small", "scale", "size", "opens"].any(func(k): return x.has(k)), "%s has an effect" % id)
+		t.ok(["cap", "data", "eval", "train", "serve", "ux", "abroad", "media", "robot", "health", "risk", "rp", "label", "small", "scale", "size", "opens", "cooling", "outside_air", "saving", "reuse", "trade"].any(func(k): return x.has(k)), "%s has an effect" % id)
 		for n in x.needs:
 			t.ok(C.TOPICS.has(n) and int(C.TOPICS[n].stage) <= int(x.stage), "%s can be reached" % id)
 	for table in [Ai.ARCHS, Ai.METHODS, Ai.CONTEXTS, Ai.QUANTS]:
@@ -629,7 +629,7 @@ static func managers(t: Node) -> void:
 ## Games of the first version, made with that version, open and go on.
 static func oldsaves(t: Node) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Saves.root))
-	for name in ["v1-day-4", "v1-day-400", "v1-day-1300", "v2-day-40", "v2-day-1500", "v3-day-60", "v3-day-900"]:
+	for name in ["v1-day-4", "v1-day-400", "v1-day-1300", "v2-day-40", "v2-day-1500", "v3-day-60", "v3-day-900", "v5-day-500", "v5-day-1200"]:
 		var bytes := FileAccess.get_file_as_bytes("res://tests/old-saves/%s.db" % name)
 		var f := FileAccess.open(Saves.path_of(name), FileAccess.WRITE)
 		f.store_buffer(bytes)

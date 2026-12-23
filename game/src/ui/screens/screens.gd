@@ -14,6 +14,7 @@ static func build(app: App, w: Dictionary, screen: String, arg: Variant) -> Cont
 		"hiring": return People.hiring(app, w)
 		"research": return Lab.research(app, w)
 		"hardware": return Lab.hardware(app, w)
+		"energy": return Volt.energy(app, w)
 		"data": return Lab.data(app, w)
 		"models": return Studio.models(app, w)
 		"design": return Studio.design(app, w)

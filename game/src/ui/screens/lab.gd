@@ -25,6 +25,13 @@ static func effects(id: String) -> Array:
 	if t.has("robot"): say.call("Robotics products: quality +{n}", {"n": T.dec(t.robot, 0)})
 	if t.has("health"): say.call("Healthcare products: quality +{n}", {"n": T.dec(t.health, 0)})
 	if t.has("risk"): say.call("{n} fewer incidents", {"n": T.pct(t.risk)})
+	if t.has("cooling"): say.call("Cooling needs {n} less electricity", {"n": T.pct(t.cooling / (1.0 + t.cooling))})
+	if t.has("outside_air"): say.call("On cold days, cooling is almost free")
+	if t.has("saving"): say.call("All machines need {n} less electricity", {"n": T.pct(t.saving)})
+	if t.has("solar"): say.call("Panels give {n} more", {"n": T.pct(t.solar)})
+	if t.has("battery"): say.call("Batteries lose less")
+	if t.has("trade"): say.call("Batteries earn money, and electricity sells for more")
+	if t.has("reuse"): say.call("Warmth from the server rooms is sold")
 	if t.has("rp"): say.call("All research: {n} faster", {"n": T.pct(t.rp)})
 	return out
 
@@ -63,7 +70,9 @@ static func research(app: App, w: Dictionary) -> Control:
 	var trees := Ui.col([TopicTree.show_topics(w, chosen, func(id): app.ui_state.topic = id; app.redraw())], 10)
 	if C.TOPICS.keys().any(func(id): return C.TOPICS[id].get("past", false) and not Era.known(C.TOPICS[id])):
 		trees.add_child(Ui.strong("Methods of the early years"))
-		trees.add_child(TopicTree.show_topics(w, chosen, func(id): app.ui_state.topic = id; app.redraw(), true))
+		trees.add_child(TopicTree.show_topics(w, chosen, func(id): app.ui_state.topic = id; app.redraw(), "past"))
+	trees.add_child(Ui.strong("Machines, energy and training"))
+	trees.add_child(TopicTree.show_topics(w, chosen, func(id): app.ui_state.topic = id; app.redraw(), "ops"))
 	return Ui.col([Screens.head("Research lab", "Finished topics improve every later model and open new ways to build them. {done} of {all} are done.", [], {"done": w.rnd.done.size(), "all": Rnd.count(w)}),
 		Ui.figures([["Research points a day", T.dec(pace, 1), T.t("{n} researchers", {"n": int(w.depts.research.count)}) if int(w.depts.research.count) > 0 or Staff.founder(w).is_empty() else T.t("only the founder")], ["Experiments a month", T.money(Rnd.lab_month(w)), T.t("besides salaries")], ["Spent so far", T.money(w.rnd.spent), ""], ["Technology level", T.dec(Rivals.player_technology(w)), T.t("best rival {n}", {"n": T.dec(Rivals.technology(Market.best_rival_capability(w)))})]]),
 		Screens.two(Ui.section("Current topic", now), Ui.section("Team", team), 1.1),
@@ -114,7 +123,8 @@ static func hardware(app: App, w: Dictionary) -> Control:
 		rows.append([Ui.strong(c.name), T.num(c.cards) if c.cards else "–", T.t("{n} units", {"n": T.dec(c.cu, 1)}), T.gb(c.vram), Ui.meter("", T.pct(c.use), c.use, Ui.score_color(c.use * 80.0)) if c.train > 0.0 else Ui.soft("hosting only", {}, 13), T.dec(s.left.get(c.id, 0.0), 1)])
 	page.add_child(Ui.section("Clusters", [Ui.table([["Cluster", 1.5], ["Cards", 0.6, true], ["Computing", 0.9, true], ["Memory", 0.9, true], ["Speed in training", 1.2], ["Free now", 0.7, true]], rows, "No computing at all: rent some, or buy cards."), Ui.soft("Speed shows how much of a card's time a training run can use. A faster network, enough server memory and fast storage raise it.", {}, 13)]))
 	page.add_child(Ui.section("Card market", [_cards(app, w), Ui.soft("The price of a purchase includes the servers, racks and memory the new cards need. Energy and upkeep are for a month. Slots come with the office, GPU rooms and data centres.", {}, 13)]))
-	page.add_child(Screens.two(Ui.section("Servers and network", _servers(w)), Ui.section("Rented computing", _rented(w))))
+	page.add_child(Screens.two(Ui.section("Running the machines", _running(app, w)), Ui.section("Rented computing", _rented(w))))
+	page.add_child(Ui.section("Servers and network", _servers(w)))
 	page.add_child(Ui.section("GPU rooms and data centres", _sites(app, w)))
 	return page
 
@@ -135,6 +145,15 @@ static func _cards(app: App, w: Dictionary) -> Control:
 		var buy := Ui.row([], 6)
 		for n in [1, 8, 48]:
 			var b := Ui.button("Buy {n}", func(): Game.act(Infra.buy_gpus(w, k, n), "The cards are in their racks."), "", {"n": n})
+			if locked == "":
+				var then: Dictionary = w.infra.gpus.duplicate()
+				then[k] = int(then.get(k, 0)) + n
+				if Infra.cards(w) + n <= Infra.slots(w) and Energy.trouble_with(w, then): # the rooms come first
+					var fix := Ui.button("Buy {n}", func(): Volt.prepare(app, w, then, func(): Game.act(Infra.buy_gpus(w, k, n), "The cards are in their racks.")), "", {"n": n})
+					fix.tooltip_text = T.t("Needs more cooling or a stronger power line first.")
+					fix.add_theme_color_override("font_color", Ui.AMBER)
+					buy.add_child(fix)
+					continue
 			b.tooltip_text = T.t("{cards} for the cards, {rest} for servers, racks and memory", {"cards": T.money(Infra.gpu_price(w, k) * n), "rest": T.money(Infra.kit(w, k, n).cost)})
 			buy.add_child(Ui.disabled(b, locked))
 		if bad > 0:
@@ -142,7 +161,7 @@ static func _cards(app: App, w: Dictionary) -> Control:
 		elif have > 0:
 			buy.add_child(Ui.button("Sell {n}", func(): Game.act(Infra.sell_gpus(w, k, mini(8, have)), "Sold."), "", {"n": mini(8, have)}))
 		rows.append([Ui.col([Ui.strong(g.name), Ui.soft("{use}{gb}, {bw} GB/s, {watts} W, {ok} reliable", {"use": use, "gb": T.gb(Infra.card_gb(k)), "bw": T.num(g.bw) if g.bw >= 1.0 else T.dec(g.bw), "watts": T.num(g.watts), "ok": T.pct(1.0 - g.fail, 1)}, 13)], 0),
-			T.t("{n} units", {"n": T.dec(Infra.card_cu(k), 0 if Era.chips == 1.0 else 1)}), T.money(Infra.gpu_price(w, k)), T.money(g.power * w.cfg.costs), T.money(g.upkeep), str(have) if locked == "" or have else T.t("locked"), buy])
+			T.t("{n} units", {"n": T.dec(Infra.card_cu(k), 0 if Era.chips == 1.0 else 1)}), T.money(Infra.gpu_price(w, k)), T.money(Energy.card_kw(w, k) * Energy.HOURS * Energy.price(w, 0) * 1.35), T.money(g.upkeep), str(have) if locked == "" or have else T.t("locked"), buy])
 	return Ui.table([["Card", 2.3], ["Computing", 0.7, true], ["Price", 0.7, true], ["Energy", 0.6, true], ["Upkeep", 0.6, true], ["Owned", 0.55, true], ["", 2.3]], rows)
 
 static func trade(app: App, w: Dictionary) -> void:
@@ -168,9 +187,27 @@ static func trade(app: App, w: Dictionary) -> void:
 		b.add_child(Ui.field("How many", Ui.number(f.n, 1, most, 1, func(v): f.n = v; a.redraw_dialog())))
 		b.add_child(Ui.soft("The old cards bring about 60% of what they are still worth. The computing changes from {a} to {b} units.", {"a": T.dec(Infra.card_cu(f.from) * f.n, 0), "b": T.dec(Infra.card_cu(f.to) * f.n, 0)}))
 		b.add_child(Ui.button("Trade them in", func():
-			if Game.act(Infra.upgrade_gpus(w, f.from, f.to, int(f.n)), "The new cards are in their racks."):
-				a.forget("trade")
-				a.close_dialog(), "main")))
+			var swap := func():
+				if Game.act(Infra.upgrade_gpus(w, f.from, f.to, int(f.n)), "The new cards are in their racks."):
+					a.forget("trade")
+					a.close_dialog()
+			Volt.prepare(a, w, Infra.traded(w, f.from, f.to, int(f.n)), swap), "main")))
+
+## How hard the cards work, who looks after them, and what they do when nobody needs them.
+static func _running(app: App, w: Dictionary) -> Array:
+	var i: Dictionary = w.infra
+	var s := Energy.state(w)
+	var mode: String = i.get("mode", "normal")
+	var care: String = i.get("care", "none")
+	var services := {}
+	for k in Infra.CARE:
+		if int(Infra.CARE[k].stage) <= int(w.co.stage):
+			services[k] = Infra.CARE[k].name
+	return [Ui.row([Ui.grow(Ui.meter("Hottest server room", T.degrees(s.temp), clampf((s.temp - 15.0) / 30.0, 0.0, 1.0), Volt.warmth(s.temp))), Ui.button("Energy", func(): app.go("energy"), "link")], 12),
+		Ui.field("How hard your cards work", Ui.pick(Screens.names(Energy.MODES), mode, func(k): Game.act(Energy.set_mode(w, k))), Energy.MODES[mode].text),
+		Ui.field("Service contract", Ui.pick(services, care, func(k): Game.act(Infra.set_care(w, k))), T.t(Infra.CARE[care].text) + ("" if care == "none" else " " + T.t("{n} a month.", {"n": T.money(Infra.care_month(w))}))),
+		Ui.disabled(Ui.check("Rent out computing that nobody needs", i.get("rent_out", false), func(on): Game.act(Infra.rent_out(w, on))), "That opens at a later company stage." if int(w.co.stage) < 1 else ""),
+		Ui.soft("{n} units are free now. Strangers would pay {cost} a month for them.", {"n": T.dec(Infra.idle_cu(w), 1), "cost": T.money(Infra.idle_cu(w) * Infra.cu_price(w) * 0.16)}, 13)]
 
 static func _servers(w: Dictionary) -> Array:
 	var i: Dictionary = w.infra
@@ -240,8 +277,8 @@ static func _sites(app: App, w: Dictionary) -> Array:
 	out.append(Ui.row([Ui.strong("Build in", {}, 14), pick, Ui.grow(Ui.soft("Energy there costs {n} of the usual price.", {"n": T.pct(C.REGIONS[f.region].energy)}, 13), 2.0)]))
 	for k in Ai.SITES:
 		var s: Dictionary = Ai.SITES[k]
-		out.append(Ui.row([Ui.col([Ui.strong(s.name, {}, 14), Ui.soft("{n} cards, ready in {days} days, {month} a month. Energy {energy} cheaper, {steady} fewer failures.", {"n": T.num(s.slots), "days": int(s.days), "month": T.money(s.month), "energy": T.pct(1.0 - s.power), "steady": T.pct(s.steady)}, 13) if int(s.slots) > 0 else Ui.soft("{text} Ready in {days} days, {month} a month.", {"text": "=" + s.text, "days": int(s.days), "month": T.money(s.month)}, 13)], 0),
-			Ui.disabled(Ui.button("Build ({cost})", func(): Game.act(Infra.build_site(w, k, f.region), "The building work has started."), "", {"cost": T.money(s.price * w.cfg.costs)}), "Your company isn't at the stage for that building yet." if int(s.stage) > int(w.co.stage) else "")]))
+		out.append(Ui.row([Ui.col([Ui.strong(s.name, {}, 14), Ui.soft("{n} cards, ready in {days} days, {month} a month. The grid operator has to agree to {kw} kW. {steady} fewer failures.", {"n": T.num(s.slots), "days": int(s.days), "month": T.money(s.month), "kw": T.num(s.kw), "steady": T.pct(s.steady)}, 13) if int(s.slots) > 0 else Ui.soft("{text} Ready in {days} days, {month} a month. The grid operator has to agree to {kw} kW.", {"text": "=" + s.text, "days": int(s.days), "month": T.money(s.month), "kw": T.num(s.kw)}, 13)], 0),
+			Ui.disabled(Ui.button("Build ({cost})", func(): Game.act(Infra.build_site(w, k, f.region), "The building work has started."), "", {"cost": T.money(s.price * w.cfg.costs)}), "Your company isn't at the stage for that building yet." if int(s.stage) > int(w.co.stage) else "") if int(s.stage) > int(w.co.stage) or Energy.booked(w, f.region, true) >= Energy.promised(w, f.region) + s.kw else Ui.button("Agreement first", func(): Volt.agree(app, w, f.region, s.kw))]))
 	return out
 
 # ---------- datasets ----------

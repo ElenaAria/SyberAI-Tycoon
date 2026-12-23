@@ -133,6 +133,32 @@ static func _open(w: Dictionary, table: Dictionary, now: Variant) -> Dictionary:
 static func _closed(w: Dictionary, table: Dictionary) -> int:
 	return table.keys().filter(func(k): return not Models.option_open(w, table, k) and Era.year < table[k].get("until", 9999.0)).size()
 
+## Which of the company's models teaches the new one.
+static func _teacher(w: Dictionary, d: Dictionary, parent: Dictionary, again: Callable) -> Control:
+	var own := {}
+	for x in w.models:
+		if not x.retired:
+			own[int(x.id)] = "%s %s (%s)" % [x.name, x.version, T.dec(x.capability, 0)]
+	if parent.is_empty() or not own.has(int(d.parent)):
+		own[int(d.parent)] = "Choose a model"
+	return Ui.field("Teacher", Ui.pick(own, int(d.parent), func(k):
+		d.parent = k
+		d.version = ""
+		again.call()), "The new model becomes a version of its teacher's family. Choose a smaller size: that is the point of it.")
+
+## How a run is done: number format, saved states, time of day and what the team does around it.
+static func _craft(w: Dictionary, d: Dictionary, again: Callable) -> Control:
+	var out := [Ui.strong("How the run is done", {}, 14),
+		Ui.row([Ui.field("Number format", Ui.pick(_open(w, Ai.PRECISION, d.get("bits", "half")), d.get("bits", "half"), func(k): d.bits = k; again.call()), Ai.PRECISION[d.get("bits", "half")].text),
+			Ui.field("Save a state", Ui.pick(_open(w, Ai.SAVING, d.get("keep", "daily")), d.get("keep", "daily"), func(k): d.keep = k; again.call()), Ai.SAVING[d.get("keep", "daily")].text)], 14),
+		Ui.field("Cards work", Ui.pick(Screens.names(Ai.WHEN), d.get("when", "always"), func(k): d.when = k; again.call()), Ai.WHEN[d.get("when", "always")].text),
+		Ui.check("A small trial run first", d.get("trial", false), func(on): d.trial = on; again.call()), Ui.soft("6% more computing. Wrong settings do half the harm, and the result is less of a gamble.", {}, 13)]
+	for x in [["order", "curriculum", "Easy material first", "The model learns simple texts before hard ones: about one point stronger for 4% more computing."], ["auto", "schedules", "Lower the learning rate by itself", "Nobody has to watch for the last third of the run."]]:
+		if w.rnd.done.has(x[1]):
+			out.append(Ui.check(x[2], d.get(x[0], false), func(on): d[x[0]] = on; again.call()))
+			out.append(Ui.soft(x[3], {}, 13))
+	return Ui.col(out, 6)
+
 ## The design form: choices on the left, what they lead to on the right.
 static func design(app: App, w: Dictionary) -> Control:
 	if not app.ui_state.has("design"):
@@ -181,13 +207,13 @@ static func design(app: App, w: Dictionary) -> Control:
 		body.append(Ui.row(last, 14))
 	if m.new or d.method == "continued":
 		body.append(Ui.field("Languages", Lab.languages(d.langs, again), "Each language needs some data of its own. Customers prefer models that speak theirs."))
-	var shut := _closed(w, Ai.ARCHS) + _closed(w, Ai.CONTEXTS) + _closed(w, Ai.QUANTS) + _closed(w, Ai.CATEGORIES)
+	var shut := _closed(w, Ai.ARCHS) + _closed(w, Ai.CONTEXTS) + _closed(w, Ai.QUANTS) + _closed(w, Ai.CATEGORIES) + _closed(w, Ai.PRECISION) + _closed(w, Ai.SAVING)
 	if shut > 0:
 		body.append(Ui.soft("Research, time and later company stages open more choices: {n}.", {"n": shut}, 13))
 	# --- its training
 	var methods := {}
 	for k in Ai.METHODS:
-		if Models.method_open(w, k) and (Ai.METHODS[k].new or not parent.is_empty()):
+		if Models.method_open(w, k) and (Ai.METHODS[k].new or not parent.is_empty()) and (not Ai.METHODS[k].get("teacher", false) or k == d.method or w.models.any(func(x): return not x.retired)):
 			methods[k] = Ai.METHODS[k].name
 	var sets := []
 	for x in Data.usable(w):
@@ -213,10 +239,12 @@ static func design(app: App, w: Dictionary) -> Control:
 			d.sets = Models.best_sets(w, d)
 			Models.advise(w, d)
 			again.call()), m.text),
+		_teacher(w, d, parent, again) if m.get("teacher", false) else Ui.gap(0),
 		Ui.strong("Datasets", {}, 14)] + sets + [
 		Ui.row([Ui.field("Cluster", Ui.pick(cluster_names(w), d.cluster if cluster_names(w).has(d.cluster) else "all", func(k): d.cluster = k; again.call())), Ui.field("Epochs", Ui.pick(_numbers(Ai.EPOCHS), int(d.epochs), func(k): d.epochs = k; again.call()))], 14),
 		Ui.row([Ui.field("Learning rate", Ui.pick(rates, d.lr, func(k): d.lr = k; again.call())), Ui.field("Batch size", Ui.pick(_numbers(Ai.BATCHES), int(d.batch), func(k): d.batch = k; again.call()))], 14),
 		Ui.row([Ui.button("Use the team's advice", func(): Models.advise(w, d); again.call()), Ui.soft("Too high a learning rate makes a run unstable; too many epochs only repeat the data.", {}, 13)], 12),
+		_craft(w, d, again),
 		Ui.row([Ui.field("Longest training, in days", Ui.number(int(d.max_days), 0, 2000, 10, func(v): d.max_days = int(v); again.call()), "0 means no limit."), Ui.field("Most computing cost", Ui.number(d.max_cost, 0, 1e10, maxf(1000.0, Data._round(e.money * 0.1)), func(v): d.max_cost = v; again.call()), "At the limit the run stops where it is.")], 14),
 		Ui.field("Extra development budget", Ui.number(d.budget, 0, 1e10, maxf(1000.0, Data._round(Models.budget_unit(d) * 0.5)), func(v): d.budget = v; again.call()), T.t("Pays for testers and tools. {n} gives about one point.", {"n": T.money(Models.budget_unit(d) * 0.9)}))]
 	# --- the forecast

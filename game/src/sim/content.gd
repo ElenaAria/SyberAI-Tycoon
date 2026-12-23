@@ -130,6 +130,20 @@ const TOPICS := {
 	"world_models": {"year": 2028.3, "name": "World models", "field": "Models", "cost": 19000.0, "stage": 3, "needs": ["reasoning"], "cap": 3.0, "robot": 6.0, "text": "Models imagine what happens next before they act."},
 	"continual": {"year": 2029.6, "name": "Learning on the job", "field": "Training", "cost": 24000.0, "stage": 4, "needs": ["tools"], "cap": 4.0, "text": "Models keep learning after their training, from every task they finish."},
 	"light_chips": {"year": 2031.2, "name": "Computing with light", "field": "Serving", "cost": 30000.0, "stage": 4, "needs": ["own_silicon"], "serve": 0.5, "train": 0.15, "text": "Light instead of current: the same answers with a fraction of the energy."},
+	# --- machines, buildings and electricity
+	"airflow": {"ops": true, "year": 2003.0, "name": "Airflow in server rooms", "field": "Operations", "cost": 110.0, "stage": 1, "needs": [], "cooling": 0.12, "text": "Cold air where it is needed, and nowhere else. All cooling takes less electricity."},
+	"outside_air": {"ops": true, "year": 2008.5, "name": "Cooling with outside air", "field": "Operations", "cost": 230.0, "stage": 1, "needs": ["airflow"], "outside_air": 1.0, "text": "On cold days the weather does the work of the cooling units. Best in cool regions."},
+	"energy_care": {"ops": true, "year": 2009.0, "name": "Energy management", "field": "Operations", "cost": 260.0, "stage": 1, "needs": [], "saving": 0.06, "battery": 0.05, "solar": 0.05, "text": "Machines sleep when nobody needs them, and batteries and panels lose less."},
+	"liquid": {"ops": true, "year": 2015.5, "name": "Liquid cooling", "field": "Operations", "cost": 620.0, "stage": 2, "needs": ["airflow"], "opens": "Liquid cooling units and immersion baths", "text": "Water and oil carry heat far better than air. The strongest cards can't do without."},
+	"heat_reuse": {"ops": true, "year": 2017.0, "name": "Using waste heat", "field": "Operations", "cost": 760.0, "stage": 2, "needs": ["liquid"], "reuse": 1.0, "rep": 4.0, "text": "Warm water from the server rooms heats houses nearby, and they pay for it."},
+	"trading": {"ops": true, "year": 2023.6, "name": "Trading electricity", "field": "Operations", "cost": 3300.0, "stage": 3, "needs": ["energy_care"], "trade": 0.18, "text": "Batteries buy when energy is cheap and sell when it is expensive, all by themselves."},
+	"reactors": {"ops": true, "year": 2030.4, "name": "Small reactors", "field": "Operations", "cost": 26000.0, "stage": 4, "needs": ["heat_reuse"], "opens": "Small reactor", "text": "A power station of your own, the size of a gymnasium."},
+	"checkpoints": {"ops": true, "year": 2012.5, "name": "Checkpoints", "field": "Training", "cost": 190.0, "stage": 1, "needs": [], "opens": "Hourly checkpoints", "text": "A run that fails goes on from an hour ago, not from last week."},
+	"schedules": {"ops": true, "year": 2015.8, "name": "Learning rate schedules", "field": "Training", "cost": 280.0, "stage": 1, "needs": ["checkpoints"], "cap": 0.4, "opens": "Automatic learning rate", "text": "The learning rate falls by itself near the end of a run."},
+	"low_precision": {"ops": true, "year": 2019.5, "name": "Low precision training", "field": "Training", "cost": 540.0, "stage": 1, "needs": ["checkpoints"], "opens": "8-bit training", "text": "Half the digits, almost the same result, and half as fast again."},
+	"compilers": {"ops": true, "year": 2017.8, "name": "Compilers for models", "field": "Training", "cost": 980.0, "stage": 2, "needs": ["schedules"], "train": 0.06, "serve": 0.1, "text": "The same model, translated better for the hardware it runs on."},
+	"curriculum": {"ops": true, "year": 2020.2, "name": "Learning in the right order", "field": "Training", "cost": 1150.0, "stage": 2, "needs": ["schedules"], "opens": "Easy material first", "text": "First the easy material, then the hard. Models learn like people after all."},
+	"rl": {"ops": true, "year": 2022.6, "name": "Learning by trial and error", "field": "Training", "cost": 2400.0, "stage": 2, "needs": ["curriculum"], "cap": 0.6, "opens": "Reinforcement learning", "text": "A model tries, gets a score and tries again. It becomes much better at problems with a clear answer."},
 }
 
 ## A simulated model programme needs engineering work and computing (CU-days).
@@ -152,13 +166,13 @@ const DATA_SCALE := {"nano": 0.25, "small": 1.0, "medium": 3.0, "large": 14.0, "
 ## fail: chance to break down in a month; train, serve: how well it does each kind of work
 const GPUS := {
 	"k1": {"year": 2021.3, "name": "Kestrel K1", "type": "gpu", "cu": 1.0, "vram": 16.0, "bw": 450.0, "watts": 220.0, "price": 9000.0, "power": 45.0, "upkeep": 10.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 0},
-	"k2": {"year": 2023.0, "name": "Kestrel K2", "type": "gpu", "cu": 2.0, "vram": 24.0, "bw": 720.0, "watts": 300.0, "price": 16800.0, "power": 74.0, "upkeep": 16.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 1},
-	"k4": {"year": 2025.0, "name": "Kestrel K4", "type": "gpu", "cu": 4.0, "vram": 48.0, "bw": 1200.0, "watts": 420.0, "price": 31000.0, "power": 130.0, "upkeep": 28.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 2},
-	"swift": {"year": 2021.0, "name": "Swift S3 accelerator", "type": "accel", "cu": 3.0, "vram": 32.0, "bw": 1500.0, "watts": 240.0, "price": 21500.0, "power": 78.0, "upkeep": 20.0, "fail": 0.007, "train": 0.3, "serve": 1.6, "stage": 2},
-	"condor": {"year": 2024.2, "name": "Condor X", "type": "gpu", "cu": 16.0, "vram": 96.0, "bw": 2800.0, "watts": 750.0, "price": 108000.0, "power": 380.0, "upkeep": 80.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 3},
-	"loom": {"year": 2022.4, "name": "Loom T14 accelerator", "type": "accel", "cu": 14.0, "vram": 64.0, "bw": 3200.0, "watts": 640.0, "price": 99000.0, "power": 330.0, "upkeep": 85.0, "fail": 0.012, "train": 1.35, "serve": 0.5, "stage": 3},
-	"condor_xl": {"year": 2026.0, "name": "Condor XL", "type": "gpu", "cu": 64.0, "vram": 192.0, "bw": 6400.0, "watts": 1250.0, "price": 385000.0, "power": 1200.0, "upkeep": 260.0, "fail": 0.012, "train": 1.0, "serve": 1.0, "stage": 4},
-	"house": {"year": 2019.0, "name": "House chip", "type": "accel", "cu": 80.0, "vram": 256.0, "bw": 8200.0, "watts": 1100.0, "price": 330000.0, "power": 1050.0, "upkeep": 220.0, "fail": 0.010, "train": 0.9, "serve": 1.5, "stage": 4, "topic": "own_silicon"},
+	"k2": {"year": 2023.0, "name": "Kestrel K2", "type": "gpu", "cu": 2.0, "vram": 24.0, "bw": 720.0, "watts": 400.0, "price": 16800.0, "power": 74.0, "upkeep": 16.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 1},
+	"k4": {"year": 2025.0, "name": "Kestrel K4", "type": "gpu", "cu": 4.0, "vram": 48.0, "bw": 1200.0, "watts": 700.0, "price": 31000.0, "power": 130.0, "upkeep": 28.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 2},
+	"swift": {"year": 2021.0, "name": "Swift S3 accelerator", "type": "accel", "cu": 3.0, "vram": 32.0, "bw": 1500.0, "watts": 420.0, "price": 21500.0, "power": 78.0, "upkeep": 20.0, "fail": 0.007, "train": 0.3, "serve": 1.6, "stage": 2},
+	"condor": {"year": 2024.2, "name": "Condor X", "type": "gpu", "cu": 16.0, "vram": 96.0, "bw": 2800.0, "watts": 2000.0, "price": 108000.0, "power": 380.0, "upkeep": 80.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 3},
+	"loom": {"year": 2022.4, "name": "Loom T14 accelerator", "type": "accel", "cu": 14.0, "vram": 64.0, "bw": 3200.0, "watts": 1800.0, "price": 99000.0, "power": 330.0, "upkeep": 85.0, "fail": 0.012, "train": 1.35, "serve": 0.5, "stage": 3},
+	"condor_xl": {"year": 2026.0, "name": "Condor XL", "type": "gpu", "cu": 64.0, "vram": 192.0, "bw": 6400.0, "watts": 6500.0, "price": 385000.0, "power": 1200.0, "upkeep": 260.0, "fail": 0.012, "train": 1.0, "serve": 1.0, "stage": 4},
+	"house": {"year": 2019.0, "name": "House chip", "type": "accel", "cu": 80.0, "vram": 256.0, "bw": 8200.0, "watts": 5700.0, "price": 330000.0, "power": 1050.0, "upkeep": 220.0, "fail": 0.010, "train": 0.9, "serve": 1.5, "stage": 4, "topic": "own_silicon"},
 	# --- earlier cards: their computing and price are written in the measures of 2027
 	"p1": {"year": 2000.0, "until": 2008.5, "name": "Abacus P1 processor board", "type": "gpu", "cu": 0.02368, "vram": 0.016, "bw": 0.8, "watts": 60.0, "price": 213.1, "power": 45.0, "upkeep": 10.0, "fail": 0.012, "train": 1.0, "serve": 1.0, "stage": 0},
 	"p2": {"year": 2004.0, "until": 2011.5, "name": "Abacus P2 processor board", "type": "gpu", "cu": 0.08247, "vram": 0.06, "bw": 2.0, "watts": 95.0, "price": 716.9, "power": 74.0, "upkeep": 16.0, "fail": 0.011, "train": 1.0, "serve": 1.0, "stage": 1},
@@ -168,8 +182,12 @@ const GPUS := {
 	"m8": {"year": 2013.6, "until": 2022.0, "name": "Kestrel M8", "type": "gpu", "cu": 0.3121, "vram": 4.0, "bw": 190.0, "watts": 180.0, "price": 2713.0, "power": 70.0, "upkeep": 14.0, "fail": 0.01, "train": 1.0, "serve": 1.0, "stage": 0},
 	"v2": {"year": 2016.5, "until": 2024.0, "name": "Kestrel V2", "type": "gpu", "cu": 0.933, "vram": 12.0, "bw": 360.0, "watts": 250.0, "price": 7835.0, "power": 125.0, "upkeep": 27.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 1},
 	"v8": {"year": 2018.5, "until": 2026.0, "name": "Kestrel V8 rack card", "type": "gpu", "cu": 3.078, "vram": 16.0, "bw": 620.0, "watts": 300.0, "price": 2.469e+04, "power": 290.0, "upkeep": 62.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 2},
-	"condor_2": {"year": 2028.6, "name": "Condor 2", "type": "gpu", "cu": 48.0, "vram": 288.0, "bw": 9000.0, "watts": 1000.0, "price": 270000.0, "power": 900.0, "upkeep": 190.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 3},
-	"condor_2xl": {"year": 2031.0, "name": "Condor 2 XL", "type": "gpu", "cu": 210.0, "vram": 1024.0, "bw": 24000.0, "watts": 2400.0, "price": 1080000.0, "power": 3100.0, "upkeep": 700.0, "fail": 0.011, "train": 1.0, "serve": 1.0, "stage": 4},
+	"condor_2": {"year": 2028.6, "name": "Condor 2", "type": "gpu", "cu": 48.0, "vram": 288.0, "bw": 9000.0, "watts": 4800.0, "price": 270000.0, "power": 900.0, "upkeep": 190.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 3},
+	"condor_2xl": {"year": 2031.0, "name": "Condor 2 XL", "type": "gpu", "cu": 210.0, "vram": 1024.0, "bw": 24000.0, "watts": 16500.0, "price": 1080000.0, "power": 3100.0, "upkeep": 700.0, "fail": 0.011, "train": 1.0, "serve": 1.0, "stage": 4},
+	"nomad": {"year": 2023.5, "name": "Nomad E1 economy card", "type": "accel", "cu": 1.2, "vram": 12.0, "bw": 210.0, "watts": 70.0, "price": 12200.0, "power": 20.0, "upkeep": 8.0, "fail": 0.006, "train": 0.35, "serve": 1.5, "stage": 1},
+	"swift_5": {"year": 2025.6, "name": "Swift S5 accelerator", "type": "accel", "cu": 7.0, "vram": 64.0, "bw": 2900.0, "watts": 750.0, "price": 51000.0, "power": 170.0, "upkeep": 40.0, "fail": 0.007, "train": 0.3, "serve": 1.7, "stage": 2},
+	"loom_20": {"year": 2028.4, "name": "Loom T20 accelerator", "type": "accel", "cu": 34.0, "vram": 144.0, "bw": 7200.0, "watts": 3600.0, "price": 235000.0, "power": 700.0, "upkeep": 180.0, "fail": 0.012, "train": 1.4, "serve": 0.5, "stage": 3},
+	"albatross": {"year": 2033.0, "name": "Albatross A1", "type": "gpu", "cu": 800.0, "vram": 4096.0, "bw": 90000.0, "watts": 52000.0, "price": 3900000.0, "power": 9000.0, "upkeep": 2100.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 4},
 }
 const CLOUD_CU_MONTH := 900.0
 const GPU_ROOM := {"slots": 48, "price": 90000.0, "rent": 2500.0, "stage": 1}
@@ -308,6 +326,10 @@ const ACHIEVEMENTS := {
 	"bench_win": {"name": "Top of the table", "text": "Beat every rival in one benchmark."},
 	"uptime": {"name": "Always there", "text": "Serve customers for six months without an outage."},
 	"tokens": {"name": "A trillion words", "text": "Serve one trillion simulated tokens."},
+	"power": {"name": "A park of our own", "text": "Open a solar or wind park."},
+	"own_power": {"name": "Off the grid", "text": "Run the whole company on your own electricity for a day."},
+	"cool_head": {"name": "Cool head", "text": "Keep every server room below 25 degrees with 200 graphics cards."},
+	"academy": {"name": "Never stop learning", "text": "Send a whole department to a course."},
 	"builder": {"name": "First brick", "text": "Finish building work of your own."},
 	"floors": {"name": "Moving up", "text": "Build a second floor."},
 	"own_site": {"name": "Our own design", "text": "Turn an empty site into a data centre for 288 graphics cards."},

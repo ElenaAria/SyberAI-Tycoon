@@ -36,7 +36,7 @@ const AGES := [
 	{"year": 2027, "name": "Machines that reason", "text": "All methods are known, and the race is open. The world after this has not been written yet."},
 ]
 ## Things that happened to the whole industry: [when, kind of event]
-const HISTORY := [[2001.2, "downturn"], [2008.7, "downturn"], [2012.8, "breakthrough"], [2016.2, "viral"], [2017.5, "breakthrough"], [2020.9, "gpu_shortage"], [2022.9, "viral"], [2023.1, "boom"], [2023.4, "talent_war"]]
+const HISTORY := [[2001.2, "downturn"], [2008.7, "downturn"], [2012.8, "breakthrough"], [2016.2, "viral"], [2017.5, "breakthrough"], [2020.9, "gpu_shortage"], [2022.2, "energy_crisis"], [2022.9, "viral"], [2023.1, "boom"], [2023.4, "talent_war"]]
 const AHEAD := 2.0 # years before its time that a laboratory can work on a topic
 
 # the day in view; use() sets it before anything else runs

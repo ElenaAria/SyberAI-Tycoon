@@ -6,7 +6,8 @@ extends RefCounted
 ## its energy costs.
 ##
 ## Sizes are counted in rack loads: an ordinary rack is one, a dense rack two.
-## One rack load holds 12 cards, and needs one load of power and of cooling.
+## One rack load holds 12 cards and needs a circuit of its own. How much power it
+## draws and how hot it gets depends on the cards in it: see Energy.
 
 const WATCHED := 128.0 # rack loads that one control desk keeps an eye on
 const TENDED := 48.0 # rack loads that one technician on the spot looks after
@@ -49,20 +50,16 @@ static func slots(s: Dictionary) -> int:
 static func part(have: float, load: float) -> float:
 	return clampf(have / load, 0.0, 1.0) if load > 0.0 else 1.0
 
-static func cooled(s: Dictionary) -> float:
-	return part(s.fx.cool, powered(s.fx))
-
-## Price of its energy: chillers save, and so does size.
-static func energy(fx: Dictionary) -> float:
-	var load := float(powered(fx))
-	return 1.0 - 0.15 * (part(fx.chill, load) if load > 0.0 else 0.0) - 0.13 * minf(1.0, load / 1024.0)
+## Part of the heat its cooling can take today.
+static func cooled(w: Dictionary, s: Dictionary) -> float:
+	return Energy.place(w, int(s.id)).get("cooled", 1.0)
 
 ## How far failures go down, 0..1.
 static func steady(w: Dictionary, s: Dictionary) -> float:
 	var load := float(powered(s.fx))
 	if load <= 0.0:
 		return 0.0
-	return 0.15 * cooled(s) + 0.25 * part(s.fx.ups, load) + 0.15 * watch(w) + 0.1 * tended(w, s)
+	return 0.15 * cooled(w, s) + 0.25 * part(s.fx.ups, load) + 0.15 * watch(w) + 0.1 * tended(w, s)
 
 ## Average over the cards that sites have room for.
 static func _over(w: Dictionary, what: Callable) -> float:
@@ -70,10 +67,6 @@ static func _over(w: Dictionary, what: Callable) -> float:
 	for s in open(w):
 		sum += slots(s) * what.call(s)
 	return sum / maxf(1.0, Infra.slots(w))
-
-## Part of all places for cards that stands in halls without enough cooling: those cards run slower.
-static func hot(w: Dictionary) -> float:
-	return _over(w, func(s): return 1.0 - cooled(s))
 
 ## Part of all places for cards that lacks core switches: large runs wait longer.
 static func unlinked(w: Dictionary) -> float:

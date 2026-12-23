@@ -76,7 +76,12 @@ func hour(h: float) -> void:
 
 func show_land(c: Dictionary) -> void:
 	var site := int(c.get("site", 0))
-	var key := str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c))
+	var out := {} # cells with panels, turbines and other things outside
+	for i in c.items:
+		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false):
+			for cell in Campus.cells_of(i.kind, i.x, i.z, 0, i.rot):
+				out[cell] = true
+	var key := str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys()))
 	if key == _made:
 		return
 	_made = key
@@ -127,7 +132,7 @@ func show_land(c: Dictionary) -> void:
 			if not map.room.has(s[i]) and map.room.has(s[1 - i]) and s[i].z > s[1 - i].z:
 				var clear := true
 				for z in range(s[i].z, b.end.y):
-					clear = clear and not map.room.has(Vector3i(s[i].x, 0, z))
+					clear = clear and not map.room.has(Vector3i(s[i].x, 0, z)) and not out.has(Vector3i(s[i].x, 0, z))
 				if clear:
 					_flat(m, Rect2(s[i].x - (0.0 if c.holes[e] == "gate" else 0.15), s[i].z, 1.0 if c.holes[e] == "gate" else 1.3, road_z - 2.6 - s[i].z), 0.03, Color("c3bfb4") if c.holes[e] != "gate" else Color("85888c"))
 					gates.append(s[i].x)
@@ -158,7 +163,7 @@ func show_land(c: Dictionary) -> void:
 	var n := MeshInstance3D.new()
 	n.mesh = m.mesh(Mats.all())
 	_stuff.add_child(n)
-	_trees(r, b, road_z, map, px, gates)
+	_trees(r, b, road_z, map.room.merged(out), px, gates)
 	_cars(r, px, road_z, cars, b)
 	_lamps(c)
 
@@ -243,7 +248,7 @@ static func _tree_mesh(k: int) -> ArrayMesh:
 		_tree_meshes.append(m.mesh(Mats.all()))
 	return _tree_meshes[k]
 
-func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, map: Dictionary, parking: float, gates: Array) -> void:
+func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionary, parking: float, gates: Array) -> void:
 	var spots := [[], [], [], []]
 	var add := func(x: float, z: float):
 		spots[r.randi() % 4].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.85, 1.35)), Vector3(x, 0, z)))
@@ -260,14 +265,14 @@ func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, map: Dictionary,
 		var x := r.randf_range(b.position.x + 2.0, b.end.x - 2.0)
 		var z := r.randf_range(b.position.y + 2.0, b.end.y - 4.0)
 		var front := 0.0
-		for cell in map.room:
-			front = maxf(front, cell.z)
+		for cell in taken: # a room, not a thing outside
+			front = maxf(front, cell.z) if taken[cell] is int else front
 		if z > front - 4.0 and x > b.position.x + 3.0 and x < b.end.x - 3.0 or gates.any(func(g): return absf(g + 0.5 - x) < 3.2):
 			continue
 		var free := true
 		for dx in range(-3, 4):
 			for dz in range(-3, 4):
-				free = free and not map.room.has(Vector3i(floori(x) + dx, 0, floori(z) + dz))
+				free = free and not taken.has(Vector3i(floori(x) + dx, 0, floori(z) + dz))
 		for list in spots:
 			for t in list:
 				free = free and Vector2(t.origin.x - x, t.origin.z - z).length() > 4.5

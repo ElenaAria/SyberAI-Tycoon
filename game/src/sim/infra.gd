@@ -113,7 +113,7 @@ static func spot_cu(w: Dictionary) -> float:
 ## The company's computing in groups of the same kind. use: how busy a training run can keep it.
 static func clusters(w: Dictionary) -> Array:
 	var out := []
-	var up := uptime(w) * (1.0 - 0.3 * Centre.hot(w))
+	var up: float = uptime(w) * Energy.work(w) * Energy.mode(w).speed
 	var ram := ram_factor(w)
 	for k in w.infra.gpus:
 		var n := int(w.infra.gpus[k])
@@ -209,22 +209,9 @@ static func cloud_month(w: Dictionary) -> float:
 static func edge_month(w: Dictionary) -> float:
 	return w.infra.edge * Ai.EDGE_CU_MONTH * World.mod(w, "compute") * w.cfg.costs
 
-## Own data centres buy cheaper energy than an office does.
-static func energy_factor(w: Dictionary) -> float:
-	var all := slots(w)
-	var sum: float = float(all)
-	for s in w.infra.sites:
-		if s.ready:
-			sum -= Centre.slots(s) * (1.0 - Centre.energy(s.fx) * C.REGIONS[s.region].energy)
-	return sum / maxf(1.0, all)
-
+## Electricity for a month like this one; see Energy.
 static func energy_month(w: Dictionary) -> float:
-	var p := 0.0
-	for k in w.infra.gpus:
-		p += C.GPUS[k].power * (int(w.infra.gpus[k]) - broken(w, k))
-	for k in w.infra.servers:
-		p += Ai.SERVERS[k].watts * 0.08 * int(w.infra.servers[k])
-	return p * (1.0 - 0.25 * Staff.eff(w, "infra")) * energy_factor(w) * w.cfg.costs
+	return Energy.month_cost(w)
 
 static func upkeep_month(w: Dictionary) -> float:
 	var p: float = w.infra.storage * 2.0 + w.infra.flash * 3.0 + int(w.infra.racks) * Ai.RACK.upkeep
@@ -232,7 +219,52 @@ static func upkeep_month(w: Dictionary) -> float:
 		p += C.GPUS[k].upkeep * int(w.infra.gpus[k])
 	for k in w.infra.servers:
 		p += Ai.SERVERS[k].upkeep * int(w.infra.servers[k])
-	return p
+	return p + care_month(w)
+
+## What a maker's service costs, by the price of the cards it looks after.
+const CARE := {
+	"none": {"name": "No service", "fee": 0.0, "fail": 1.0, "hands": 0.0, "stage": 0, "text": "Your own team repairs what breaks."},
+	"basic": {"name": "Service by the maker", "fee": 0.004, "fail": 0.85, "hands": 3.0, "stage": 1, "text": "Somebody comes by every week. Three more repairs a week, and fewer failures."},
+	"full": {"name": "Full service", "fee": 0.011, "fail": 0.65, "hands": 14.0, "stage": 2, "text": "Parts are changed before they break. Fourteen more repairs a week, and a third fewer failures."},
+}
+
+static func care(w: Dictionary) -> Dictionary:
+	return CARE[w.infra.get("care", "none")]
+
+static func care_month(w: Dictionary) -> float:
+	var fee: float = care(w).fee
+	if fee <= 0.0:
+		return 0.0
+	var worth := 0.0
+	for k in w.infra.gpus:
+		worth += C.GPUS[k].price * Era.chips * int(w.infra.gpus[k])
+	return worth * fee * w.cfg.costs
+
+static func set_care(w: Dictionary, id: String) -> String:
+	if not CARE.has(id) or int(CARE[id].stage) > int(w.co.stage):
+		return "That contract isn't offered to your company yet."
+	w.infra["care"] = id
+	return ""
+
+## Computing of the company's own cards that nobody needs right now.
+static func idle_cu(w: Dictionary) -> float:
+	if Rnd.training_wanted(w) or cards(w) == 0:
+		return 0.0
+	var s := split(w)
+	var free := 0.0
+	for k in w.infra.gpus:
+		free += s.left.get(k, 0.0)
+	return free
+
+## What strangers pay a month for it.
+static func rented_month(w: Dictionary) -> float:
+	return idle_cu(w) * cu_price(w) * 0.16 if w.infra.get("rent_out", false) else 0.0
+
+static func rent_out(w: Dictionary, on: bool) -> String:
+	if on and int(w.co.stage) < 1:
+		return "That opens at a later company stage."
+	w.infra["rent_out"] = on
+	return ""
 
 static func power_month(w: Dictionary) -> float:
 	return energy_month(w) + upkeep_month(w)
@@ -271,6 +303,7 @@ static func move_office(w: Dictionary, level: int) -> String:
 	w.campus = Campus.shell(level, mini(int(w.infra.desks), int(o.desks)), int(w.infra.places), int(w.infra.labs))
 	w.campus.blueprints = old.blueprints
 	Campus.settle(w)
+	Energy.move_in(w, old)
 	World.news(w, "company", "The company moved into a new home: {office}.", {"office": "=" + o.name})
 	World.timeline(w, "The company moved into a new home: {office}.", {"office": "=" + o.name})
 	return ""
@@ -366,6 +399,11 @@ static func buy_gpus(w: Dictionary, kind: String, count: int) -> String:
 	var more := kit(w, kind, count)
 	if not Fin.can_pay(w, cost + more.cost):
 		return "There isn't enough cash for that."
+	var then: Dictionary = w.infra.gpus.duplicate()
+	then[kind] = int(then.get(kind, 0)) + count
+	var hot := Energy.trouble_with(w, then)
+	if hot:
+		return T.t(hot[0], hot[1])
 	for k in more.servers:
 		_add_servers(w, k, int(more.servers[k]))
 	if int(more.racks) > 0:
@@ -397,8 +435,20 @@ static func upgrade_gpus(w: Dictionary, from: String, to: String, count: int) ->
 		return err
 	if not Fin.can_pay(w, gpu_price(w, to) * count + card_gb(to) * 2.0 * count * Ai.RAM_GB_PRICE):
 		return "There isn't enough cash for that."
+	var hot := Energy.trouble_with(w, traded(w, from, to, count)) # before the old ones are gone
+	if hot:
+		return T.t(hot[0], hot[1])
 	err = sell_gpus(w, from, count)
 	return err if err != "" else buy_gpus(w, to, count)
+
+## The company's cards after a trade.
+static func traded(w: Dictionary, from: String, to: String, count: int) -> Dictionary:
+	var out: Dictionary = w.infra.gpus.duplicate()
+	out[from] = int(out.get(from, 0)) - count
+	if out[from] <= 0:
+		out.erase(from)
+	out[to] = int(out.get(to, 0)) + count
+	return out
 
 static func _add_servers(w: Dictionary, kind: String, count: int) -> void:
 	var s: Dictionary = Ai.SERVERS[kind]
@@ -491,12 +541,18 @@ static func build_site(w: Dictionary, kind: String, region: String) -> String:
 		return "Open an office in that region first."
 	if w.infra.sites.any(func(x): return x.kind == kind and x.region == region):
 		return "There is already a building of that kind in that region."
+	# no grid operator connects a data centre without an agreement
+	if Energy.booked(w, region, true) < Energy.promised(w, region) + s.kw:
+		return T.t("The grid operator has to agree first: sign an agreement for {kw} kW more in that region.", {"kw": T.num(Energy.promised(w, region) + s.kw - Energy.booked(w, region, true))})
 	var cost: float = s.price * w.cfg.costs
 	if not Fin.can_pay(w, cost):
 		return "There isn't enough cash for that."
+	var line := 0 # the building can't open before it has electricity
+	for d in Energy.lines(w, region, true):
+		line = maxi(line, int(d.ready))
 	Fin.buy_asset(w, "building", cost, 180)
 	Fin.record(w, "equipment", -cost, "Building started: {thing}, {region}", {"thing": "=" + s.name, "region": "=" + C.REGIONS[region].name})
-	w.infra.sites.append(Centre.found(w, kind, region, int(w.day), int(w.day) + int(s.days)))
+	w.infra.sites.append(Centre.found(w, kind, region, int(w.day), maxi(line, int(w.day) + int(s.days))))
 	World.news(w, "company", "Building started: {thing}, {region}", {"thing": "=" + s.name, "region": "=" + C.REGIONS[region].name})
 	return ""
 
@@ -572,10 +628,11 @@ static func steady(w: Dictionary) -> float:
 
 static func weekly(w: Dictionary) -> void:
 	var care := Staff.eff(w, "infra")
-	var hands: float = 0.7 + 3.0 * Staff.out(w, "infra") + 0.15 * Staff.out(w, "software") + Centre.hands(w)
-	# hot racks fail more often; backup power and enough cooling keep them steady
-	var heat: float = clampf(1.0 - w.campus.fx.cool / maxf(1.0, w.campus.fx.racks), 0.0, 1.0) * 0.35
-	heat = lerpf(heat, 0.35, Centre.hot(w))
+	var hands: float = 0.7 + 3.0 * Staff.out(w, "infra") + 0.15 * Staff.out(w, "software") + Centre.hands(w) + care(w).hands
+	# hot and overclocked cards fail more often; backup power keeps them steady
+	var heat := Energy.strain(w) * 0.9
+	var wear: float = Energy.mode(w).fail * care(w).fail
+	Energy.weekly(w)
 	for k in w.infra.gpus:
 		# last week's failures are repaired first, so a breakdown always costs at least some days
 		var fixed: int = mini(broken(w, k), ceili(hands)) if hands > 0.0 else 0
@@ -585,7 +642,7 @@ static func weekly(w: Dictionary) -> void:
 			Fin.post(w, "power", -gpu_price(w, k) * 0.05 * fixed * Centre.parts_price(w))
 		var works: int = int(w.infra.gpus[k]) - broken(w, k)
 		if works > 0:
-			var rate: float = works * C.GPUS[k].fail / 4.3 * (1.5 - care) * (1.0 - steady(w)) * (0.9 + heat)
+			var rate: float = works * C.GPUS[k].fail / 4.3 * (1.5 - care) * (1.0 - steady(w)) * (0.9 + heat) * wear
 			var n: int = mini(works, int(rate) + (1 if R.chance(w, rate - floorf(rate)) else 0))
 			if n > 0:
 				w.infra.broken[k] = broken(w, k) + n

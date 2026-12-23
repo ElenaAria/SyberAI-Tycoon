@@ -39,6 +39,10 @@ var _mouse := Vector2(100, 100)
 var _inside := false
 var _waited := 0.0
 var _lamp := 0.0
+var _wind := 0.5
+var heat := false # colours each server room by how warm it is
+var _heat: Node3D
+var _heat_key := ""
 
 func _init() -> void:
 	around = Surroundings.new()
@@ -52,16 +56,22 @@ func _init() -> void:
 	_mark = MeshInstance3D.new()
 	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mark)
-	_label = Label3D.new()
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.no_depth_test = true
-	_label.fixed_size = true
-	_label.pixel_size = 0.00055
-	_label.font_size = 30
-	_label.outline_size = 12
-	_label.outline_modulate = Color(0.04, 0.07, 0.11, 0.9)
-	_label.render_priority = 5
+	_label = _sign()
 	add_child(_label)
+	_heat = Node3D.new()
+	add_child(_heat)
+
+static func _sign() -> Label3D:
+	var l := Label3D.new()
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.00055
+	l.font_size = 30
+	l.outline_size = 12
+	l.outline_modulate = Color(0.04, 0.07, 0.11, 0.9)
+	l.render_priority = 5
+	return l
 
 ## Shows a company; the building is only made again when it has changed.
 func sync(w: Dictionary) -> void:
@@ -96,11 +106,45 @@ func sync(w: Dictionary) -> void:
 	crowd.world = w
 	crowd.refresh()
 	_racks(w)
+	_wind = clampf(Energy.wind(w.co.region if place == 0 else Centre.find(w, place).region, int(w.day)) * 2.2, 0.05, 1.0)
+	show_heat()
+
+## A film over the floor of each server room, from blue to red, with its temperature above.
+func show_heat() -> void:
+	var on := heat and not builder.on and not building.roofed and not _campus.is_empty() and Game.w != null and not Game.w.is_empty()
+	var halls: Array = Energy.place(Game.w, place).halls if on else []
+	var key := "%d %d %s" % [place, level, halls.map(func(h): return [h.id, roundi(h.temp)])] if on else ""
+	if key == _heat_key and (on or _heat.get_child_count() == 0):
+		return
+	_heat_key = key
+	for n in _heat.get_children():
+		n.queue_free()
+	for h in halls:
+		var r := Campus.room(_campus, int(h.id))
+		if r.is_empty() or int(r.floor) != level:
+			continue
+		var part: float = clampf((h.temp - 18.0) / 24.0, 0.0, 1.0)
+		var c := Color("3d8bff").lerp(Color("f2b632"), part * 2.0) if part < 0.5 else Color("f2b632").lerp(Color("ff3a2a"), part * 2.0 - 1.0)
+		var m := Mold.new()
+		m.on("film")
+		for cell in r.cells:
+			m.quad([Vector3(cell.x, 0.06, cell.z), Vector3(cell.x + 1, 0.06, cell.z), Vector3(cell.x + 1, 0.06, cell.z + 1), Vector3(cell.x, 0.06, cell.z + 1)], [Vector3.UP], Color.WHITE)
+		var n := MeshInstance3D.new()
+		n.mesh = m.mesh({"film": Mats.film(Color(c, 0.5))})
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var l := _sign()
+		l.text = "%s\n%s / %s kW" % [T.degrees(h.temp), T.kw(h.heat), T.kw(h.can)]
+		l.modulate = c.lightened(0.35)
+		var b := Campus.box_of(r)
+		l.position = Vector3(b.get_center().x, 2.9, b.get_center().y)
+		_heat.add_child(n)
+		_heat.add_child(l)
+	_heat.position.y = level * Building.STOREY
 
 ## The highest floor that can be shown: the roof, or while building the next floor that may be built.
 func highest() -> int:
 	if builder.on:
-		return mini(Campus.floors(builder.draft), int(Build.FLOORS[mini(int(Game.w.co.stage), Build.FLOORS.size() - 1)]) - 1)
+		return Campus.floors(builder.draft)
 	return Campus.floors(_campus) if _campus else 0
 
 func on_roof() -> bool:
@@ -130,6 +174,7 @@ func set_level(n: int) -> void:
 	if chosen.kind != "" and _floor_of(chosen.kind, chosen.id) != level:
 		chosen = {"kind": "", "id": 0}
 	mark()
+	show_heat()
 	levelled.emit()
 
 ## Where something is, or -1.
@@ -169,7 +214,7 @@ func _racks(w: Dictionary) -> void:
 	var hosts: bool = not w.deployments.is_empty()
 	var k := 0
 	for i in _campus.items:
-		if i.kind in ["locker", "rack", "pod"]:
+		if i.kind in ["locker", "rack", "pod", "bath"]:
 			var most := Build.RACK_CARDS * int(Build.ITEMS[i.kind].get("load", 1))
 			var here := clampi(cards, 0, most)
 			cards -= here
@@ -198,6 +243,8 @@ func _process(delta: float) -> void:
 	elif speed > 1:
 		hour = move_toward(hour, SHOWN_HOUR, delta * 4.0) if hour < 9.0 or hour > 17.0 else 9.0 + fmod(hour - 9.0 + delta * 0.05, 8.0)
 	around.hour(hour)
+	if speed > 0 and Game.settings.motion:
+		building.blow(0.35 + 0.9 * _wind, delta)
 	crowd.hour = hour
 	if speed > 0 and not builder.on and Game.settings.motion:
 		crowd.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], rig.camera.global_position)

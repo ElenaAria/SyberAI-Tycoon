@@ -1,4 +1,4 @@
-SYBERAI TYCOON 0.8.1
+SYBERAI TYCOON 0.9.0
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
@@ -10,6 +10,13 @@ year       Research, cards, markets and rivals appear when their time
 
 Tutorial   Your first company starts with one. For any other company:
            Settings, "Start the tutorial again".
+
+Heat       Every card turns its electricity into heat. Rooms with racks
+           need cooling, or the cards slow down. The Energy screen shows
+           it all, and "Build what is missing" does the work for you.
+
+Data       A data centre needs an agreement with the grid operator first:
+centre     Hardware, "Agreement first".
 
 Too hard?  Settings, "Difficulty": it can be changed at any time.
 

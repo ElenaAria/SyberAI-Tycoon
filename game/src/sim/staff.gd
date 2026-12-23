@@ -292,6 +292,18 @@ static func note(w: Dictionary, e: Dictionary, text: String, vars := {}) -> void
 		e.log.pop_back()
 
 static func weekly(w: Dictionary) -> void:
+	if w.campus.fx.get("teach", 0) > 0: # the best of each team show the others
+		for dept in w.depts:
+			var team := members(w, dept)
+			if team.size() < 2:
+				continue
+			var key: String = C.DEPTS[dept].skill
+			var best := 0.0
+			for e in team:
+				best = maxf(best, e.skills.get(key, 0.0))
+			for e in team:
+				if e.skills.get(key, 0.0) < best - 8.0:
+					e.skills[key] = e.skills.get(key, 15.0) + 0.09
 	for e in w.staff.duplicate():
 		if e.role == "ceo":
 			continue
@@ -475,8 +487,16 @@ static func promote(w: Dictionary, id: int) -> String:
 	World.news(w, "people", "{name} was promoted.", {"name": e.name})
 	return ""
 
-static func course_cost(e: Dictionary) -> float:
-	return 1500.0 + e.salary * 0.2
+## Seats in the company's own training rooms, for everybody who learns right now.
+static func school(w: Dictionary) -> float:
+	var n: int = w.staff.filter(func(e): return not e.learning.is_empty()).size()
+	return clampf(w.campus.fx.get("school", 0) / maxf(1.0, n + 1.0), 0.0, 1.0)
+
+static func course_cost(w: Dictionary, e: Dictionary) -> float:
+	return (1500.0 + e.salary * 0.2) * (1.0 - 0.45 * school(w))
+
+static func course_days(w: Dictionary) -> int:
+	return roundi(TRAIN_DAYS * (1.0 - 0.3 * school(w) - (0.12 if w.campus.fx.get("teach", 0) > 0 else 0.0)))
 
 static func train(w: Dictionary, id: int, skill: String) -> String:
 	var e := find(w, id)
@@ -484,11 +504,39 @@ static func train(w: Dictionary, id: int, skill: String) -> String:
 		return "That person no longer works here."
 	if not e.learning.is_empty():
 		return "They're already on a course."
-	if not Fin.can_pay(w, course_cost(e)):
+	var cost := course_cost(w, e)
+	if not Fin.can_pay(w, cost):
 		return "There isn't enough cash for that."
-	Fin.post(w, "training", -course_cost(e))
-	e.learning = {"skill": skill, "days": TRAIN_DAYS}
+	Fin.post(w, "training", -cost)
+	e.learning = {"skill": skill, "days": course_days(w)}
 	e.morale = clampf(e.morale + 3.0, 0.0, 100.0)
+	return ""
+
+## A course for a whole department, held in the company's own training room.
+static func team_cost(w: Dictionary, dept: String) -> float:
+	var sum := 0.0
+	for e in members(w, dept):
+		if e.learning.is_empty():
+			sum += (1500.0 + e.salary * 0.2) * 0.4
+	return sum
+
+static func train_team(w: Dictionary, dept: String, skill: String) -> String:
+	var list := members(w, dept).filter(func(e): return e.learning.is_empty())
+	if list.is_empty() or not C.SKILLS.has(skill):
+		return "Nobody there can take a course now."
+	var seats := int(w.campus.fx.get("school", 0))
+	if seats == 0:
+		return "Build a training room with course tables first."
+	if seats < list.size():
+		return "The training room has too few seats for the whole department."
+	var cost := team_cost(w, dept)
+	if not Fin.can_pay(w, cost):
+		return "There isn't enough cash for that."
+	Fin.post(w, "training", -cost)
+	for e in list:
+		e.learning = {"skill": skill, "days": 10}
+		e.morale = clampf(e.morale + 4.0, 0.0, 100.0)
+	Progress.award(w, "academy")
 	return ""
 
 static func transfer(w: Dictionary, id: int, dept: String) -> String:

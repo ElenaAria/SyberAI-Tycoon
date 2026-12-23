@@ -50,8 +50,25 @@ static func department(app: App, w: Dictionary, id: String) -> Control:
 	goal.append(Ui.soft("Reached {a}, missed {b}", {"a": int(d.goals_met), "b": int(d.goals_missed)}))
 	return Ui.col([Screens.head(info.name, info.does, [Ui.button("All departments", func(): app.go("depts")), Ui.button("Hire", func(): app.ui_state.hire = {"dept": id}; app.go("hiring"), "main")]),
 		Ui.figures([["Strength", T.pct(d.eff), ""], ["Productivity", T.pct(d.productivity), ""], ["Performance", T.dec(d.performance, 0), T.t("of 100")], ["Workload", T.pct(d.workload), ""], ["Spent this month", T.money(d.spent), T.t("last month {n}", {"n": T.money(d.last_spent)})]]),
-		Screens.two(Ui.section("Management", manage), Ui.section("Objective", goal)),
+		Screens.two(Ui.section("Management", manage), Ui.col([Ui.section("Objective", goal), Ui.section("Training room", _courses(app, w, id))], 16)),
 		Ui.section("Team", [staff_table(app, w, team)])], 16)
+
+## A course for the whole team, in the company's own training room.
+static func _courses(app: App, w: Dictionary, id: String) -> Array:
+	var seats := int(w.campus.fx.get("school", 0))
+	var n := Staff.members(w, id).filter(func(e): return e.learning.is_empty()).size()
+	var f: Dictionary = app.ui_state.get_or_add("team_course", {})
+	if not C.SKILLS.has(f.get(id, "")):
+		f[id] = C.DEPTS[id].skill
+	var why := ""
+	if seats == 0:
+		why = "Build a training room with course tables first."
+	elif n == 0:
+		why = "Nobody there can take a course now."
+	elif seats < n:
+		why = "The training room has too few seats for the whole department."
+	return [Ui.row([Ui.field("Course", Ui.pick(C.SKILLS, f[id], func(k): f[id] = k; app.redraw())), Ui.disabled(Ui.button("Teach the whole team ({cost})", func(): Game.act(Staff.train_team(w, id, f[id]), "The course begins."), "", {"cost": T.money(Staff.team_cost(w, id))}), why)], 12),
+		Ui.soft("{seats} seats in your training rooms. Courses there cost much less and take 10 days instead of {n}.", {"seats": seats, "n": Staff.TRAIN_DAYS}, 13)]
 
 const PAGE := 40 # rows: a list of hundreds would make the screen stutter
 
@@ -105,7 +122,7 @@ static func person(app: App, w: Dictionary, id: int) -> Control:
 	var ceo: bool = e.role == "ceo"
 	var acts := [
 		Ui.field("Monthly salary", Ui.number(e.salary, 1000, 400000, 100, func(v): Game.act(Staff.set_salary(w, id, v))), T.t("People with this skill usually earn {n}.", {"n": T.money(Staff.fair_of(e))})),
-		Ui.field("Course", Ui.row([Ui.pick(C.SKILLS, f.skill, func(k): f.skill = k), Ui.button("Send ({cost})", func(): Game.act(Staff.train(w, id, f.skill), "The course starts today."), "", {"cost": T.money(Staff.course_cost(e))})])),
+		Ui.field("Course", Ui.row([Ui.pick(C.SKILLS, f.skill, func(k): f.skill = k), Ui.button("Send ({cost})", func(): Game.act(Staff.train(w, id, f.skill), "The course starts today."), "", {"cost": T.money(Staff.course_cost(w, e))})])),
 	]
 	if e.dept == "infra" and not Centre.open(w).is_empty():
 		var places := {}

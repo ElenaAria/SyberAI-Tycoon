@@ -18,6 +18,11 @@ const PAST := {
 	"expert": [0, 0.0], "examples": [0, 1.0], "speech": [1, 0.0], "recommend": [1, 1.0], "search": [2, 0.0], "deep": [2, 1.0],
 	"card_math": [3, 0.0], "web_scale": [3, 1.0], "vision": [4, 0.0], "vectors": [4, 1.0], "gan": [5, 0.0], "translate": [5, 1.0], "attention": [6, 1.0],
 }
+## Machines, buildings, electricity and the craft of training.
+const OPS := {
+	"airflow": [0, 0.0], "energy_care": [0, 1.0], "checkpoints": [0, 2.0], "outside_air": [1, 0.0], "liquid": [2, 0.5], "heat_reuse": [3, 0.5], "trading": [4, 1.0], "reactors": [5, 0.5],
+	"schedules": [1, 2.0], "low_precision": [2, 3.0], "compilers": [2, 2.0], "curriculum": [3, 2.0], "rl": [4, 2.0],
+}
 const ROW := 52.0
 const HIGH := 42.0
 const TOP := 24.0
@@ -28,13 +33,14 @@ var world := {}
 var chosen := ""
 var _nodes := {}
 
-static func show_topics(w: Dictionary, now: String, choose: Callable, past := false) -> TopicTree:
+static func show_topics(w: Dictionary, now: String, choose: Callable, kind := "") -> TopicTree:
 	var t := TopicTree.new()
 	t.world = w
 	t.chosen = now
-	t.places = PAST if past else PLACES
+	var past := kind != ""
+	t.places = {"": PLACES, "past": PAST, "ops": OPS}[kind]
 	t.past = past
-	t.custom_minimum_size = Vector2(780, (ROW * 1.0 if past else TOP + ROW * 7.0) + HIGH + 4.0)
+	t.custom_minimum_size = Vector2(780, (ROW * (3.0 if kind == "ops" else 1.0) if past else TOP + ROW * 7.0) + HIGH + 4.0)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for id in t.places:
 		var x: Dictionary = C.TOPICS[id]

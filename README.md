@@ -1,6 +1,6 @@
 # SyberAI Tycoon
 
-A building and management game for Windows. You found a company alone, in a garage, in any year from 2000 to 2027. You design your own offices in 3D and try to build the company that leads the AI industry: construction, research, hardware, datasets, models, products, hiring, money, investors and eight rivals that play by the same market rules as you.
+A building and management game for Windows. You found a company alone, in a garage, in any year from 2000 to 2027. You design your own offices in 3D and try to build the company that leads the AI industry: construction, electricity and cooling, research, hardware, datasets, models, products, hiring, money, investors and eight rivals that play by the same market rules as you.
 
 Built with Godot 4.8 and GDScript, with SQLite saves. English and Turkish.
 
@@ -28,14 +28,16 @@ The `nothing_real` test fails the build if code for any of this appears.
 | Area | What it does |
 |---|---|
 | Company | Six stages, each reached by results and each opening departments, markets, hardware and funding |
-| Building | The company's building in 3D, on a grid of one metre. Draw rooms and walls on up to six floors joined by stairs and lifts, set doors and windows, place furniture and equipment, use or save blueprints, undo, and pay when you order the work. Eight kinds of room, each with an effect on morale, productivity, research or hardware; land to buy next door |
-| Data centres | Buildings of their own, away from the office. Three come ready-made with room for 288 to 12,288 cards; the fourth is an empty site to design yourself. Racks need transformers, chillers and core switches; generators, operations centres, maintenance areas, guards and technicians on the spot keep them running. Everything there changes how many cards run, how fast large trainings are, how often services fail and what energy costs |
+| Building | The company's building in 3D, on a grid of one metre. Draw rooms and walls on up to six floors joined by stairs and lifts, set doors and windows, place furniture and equipment, use or save blueprints, undo, and pay when you order the work. Ten kinds of room, each with an effect on morale, productivity, learning, research or hardware; land to buy next door |
+| Heat | Every watt a card draws turns into heat in the room it stands in. Room size, the power of the cards, cooling units and the weather decide how warm it gets, room by room and in kilowatts. Above 27 °C cards slow down, at 42 °C they switch off, and hot rooms can burn. No rack without cooling: wall units, cooling units, coolers between the racks, closed aisles, chillers, cooling towers, liquid cooling and immersion baths |
+| Electricity | A daily bill for what the machines, their cooling and the building draw. Five electricity contracts, solar panels for roofs and free land, wind turbines, batteries, partner parks, solar and wind parks and a small reactor lower it, and what is left over is sold. A data centre needs an agreement with the grid operator before its building starts |
+| Data centres | Buildings of their own, away from the office. Three come ready-made with room for 288 to 12,288 cards; the fourth is an empty site to design yourself. Racks need transformers or a substation, cooling and core switches; generators, operations centres, maintenance areas, guards and technicians on the spot keep them running. Everything there changes how many cards run, how fast large trainings are, how often services fail and what energy costs |
 | People in it | Everybody has a desk and a daily routine: they arrive, work, meet, eat, visit colleagues and go home. A click shows what they are working on |
-| People | 15 departments with budgets, limits, managers and objectives; hiring with interviews and salary talks; courses, reviews, promotions, transfers, resignations |
-| Research lab | A tree of 32 topics that cost people, days, money and computing, and open architectures, methods and hardware |
-| Hardware | Eight cards and accelerators, servers, racks, memory, networks, storage, GPU rooms and data centres; breakdowns and repairs; three kinds of rented computing |
+| People | 15 departments with budgets, limits, managers and objectives; hiring with interviews and salary talks; courses for one person or, in a training room of your own, for a whole department; reviews, promotions, transfers, resignations |
+| Research lab | 61 topics that cost people, days, money and computing, and open architectures, methods and hardware |
+| Hardware | 22 cards and accelerators, servers, racks, memory, networks, storage, GPU rooms and data centres; economy mode and overclocking; breakdowns, repairs and service contracts; three kinds of rented computing, and computing of your own to rent out |
 | Dataset studio | Datasets that are written, bought, found, generated or collected from projects and customers, then cleaned, labelled, checked, expanded, translated and combined; versions, licences, unclear rights |
-| Model development | Families and versions; 8 kinds of model, 6 architectures, 0.1 to 2,000 billion parameters, context, languages, quantisation, 7 training methods and their settings, with a forecast that explains every point |
+| Model development | Families and versions; 8 kinds of model, 6 architectures, 0.1 to 2,000 billion parameters, context, languages, quantisation, 9 training methods from pretraining to distillation and reinforcement learning, number formats, checkpoints, trial runs, training at night, with a forecast that explains every point |
 | Training centre | Loss, memory and GPU use day by day; pausing, changing the settings, stopping early; a report of every run |
 | Registry and benchmarks | Every model with its history, data, cost and reputation; 12 benchmarks, side by side with rivals; independent tests |
 | Deployment centre | Services with their own speed, limits, safety net and computing; answer times, uptime and outages to solve |
@@ -56,6 +58,12 @@ The `nothing_real` test fails the build if code for any of this appears.
 
 ![A data centre](docs/datacentre.png)
 
+![Power stations of your own](docs/power.png)
+
+![Electricity and heat](docs/energy.png)
+
+![Solar panels on the office](docs/solar.png)
+
 ![The dashboard](docs/dashboard.png)
 
 ![Progress and what people expect next](docs/progress.png)
@@ -68,7 +76,7 @@ The `nothing_real` test fails the build if code for any of this appears.
 
 - Linux and macOS builds. The game code is portable, but only the Windows files of the SQLite add-on are included.
 - A signed program. Windows may warn before the first start.
-- Roofs are flat and appear by themselves; nothing can be placed on them.
+- Roofs are flat and appear by themselves; only solar panels can be placed on them.
 - Music.
 
 ## Building
@@ -95,14 +103,14 @@ To work on the game, open `game/project.godot` with that Godot.
 
 ## Tests
 
-`build.ps1` runs the simulation tests: `game/tests/run.gd`, for AI development `game/tests/ai_tests.gd`, and for the building `game/tests/campus_tests.gd`. More scenes help while working on the game:
+`build.ps1` runs the simulation tests: `game/tests/run.gd`, for AI development `game/tests/ai_tests.gd`, for the building `game/tests/campus_tests.gd`, and for heat, electricity and training choices `game/tests/energy_tests.gd`. More scenes help while working on the game:
 
 | Scene | What it does |
 |---|---|
 | `tests/play.tscn` | Plays the first year with a real mouse and typing: extends and furnishes the garage, builds a second floor and a data centre, then goes from the first topic to a sold and improved model. `--size=` and `--scale=` choose the window |
 | `tests/guide.tscn` | Finishes the tutorial by clicking only on what glows, then skips, leaves and restarts it. `--lang=`, `--size=` and `--scale=` as above |
 | `tests/typing.tscn` | Types into forms, then leaves the page, closes the dialog or lets time run: nothing may get lost. `--size=` and `--scale=` as above |
-| `tests/screens.tscn` | Opens every screen; `--shots=<folder>` takes pictures, `--day=`, `--start=<year>`, `--lang=`, `--size=` and `--open=<save>` choose what to show |
+| `tests/screens.tscn` | Opens every screen; `--shots=<folder>` takes pictures, `--day=`, `--start=<year>`, `--lang=`, `--size=` and `--open=<save>` choose what to show, `--world` shows only the 3D world and `--long` the lower parts of long pages |
 | `tests/balance.tscn` | Lets a test player run a company for years: `--seed=`, `--years=`, `--expert`, `--casual`, `--idle`, `--level=`, `--focus=`, `--start=<year>`, `--alone` |
 | `tests/speed.tscn` | How long each system takes per day in a very large company |
 

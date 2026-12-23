@@ -6,7 +6,7 @@ extends Control
 const NAV := [
 	["Company", [["campus", "Building"], ["home", "Dashboard"], ["progress", "Progress"], ["news", "News"]]],
 	["People", [["depts", "Departments"], ["people", "Employees"], ["hiring", "Hiring"]]],
-	["AI development", [["research", "Research lab"], ["hardware", "Hardware"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"]]],
+	["AI development", [["research", "Research lab"], ["hardware", "Hardware"], ["energy", "Energy"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"]]],
 	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["world", "World events"]]],
 	["Money and control", [["finance", "Finance"], ["investors", "Investors"], ["infra", "Offices and regions"], ["autonomy", "Autonomy"]]],
 ]

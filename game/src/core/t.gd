@@ -86,6 +86,12 @@ static func gb(n: float) -> String:
 static func tb(n: float, digits := 0) -> String:
 	return (num(n) if digits == 0 else dec(n, digits)) + " TB" if Era.size == 1.0 else gb(n * 1000.0)
 
+static func kw(n: float) -> String:
+	return "0" if n == 0.0 else (dec(n, 1) if n < 100.0 else num(n))
+
+static func degrees(n: float) -> String:
+	return "%s °C" % dec(n, 0)
+
 static func bytes(n: float) -> String:
 	for u in [[1e9, "GB"], [1e6, "MB"], [1e3, "KB"]]:
 		if n >= u[0]:

@@ -29,6 +29,7 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 | `finance.gd` | `Fin.post()` is the only way money moves; `Fin.record()` remembers single payments |
 | `staff.gd`, `products.gd`, `contracts.gd` | The company |
 | `campus.gd`, `content_build.gd` | The building: rooms, walls, doors, furniture, land, their cost and their effects |
+| `energy.gd` | Heat, cooling, electricity: what every building draws, makes, stores and pays; contracts, agreements and parks |
 | `centre.gd` | Data centres as buildings: what their equipment can do, technicians, the ready-made ones |
 | `infra.gd` | Offices, cards, servers, racks, network, data centres, rented computing; `split()` divides each day's computing |
 | `data.gd` | Datasets, their versions, the work on them, the data market |
@@ -44,7 +45,7 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 
 - **A plan is a copy.** Building mode changes a copy of `w.campus` with the functions of `Campus` (`add_room`, `add_wall`, `add_hole`, `place`, `move`, `demolish`, `stamp`). Undo goes back to an earlier copy. `Campus.bill()` compares plan and building, `Campus.trouble()` checks that everybody can walk everywhere, and `Campus.build()` pays through the ledger and makes the plan the building.
 - **Floors.** A room above the ground floor needs rooms below all of its cells, and `Build.FLOORS` says how many floors a company of each stage may build. Stairs and lifts are furniture with `climb`: `Campus.above()` lists the cells they take on higher floors, `Campus.steps()` where people get on and off, and `Campus.links()` the ways this opens. `reach()` and `Paths` use the same links, so a plan that passes the check can also be walked. The first room upstairs gets stairs by itself, in a place that closes no corridor. A building without a lift costs comfort from the second floor up.
-- **What stands there counts.** `Campus.settle()` counts desks, racks and laboratories, and the rest of the game reads those figures. `Campus.effects()` turns comfort, rest, meeting seats and teams that sit together into morale and productivity; an ordinary office changes next to nothing. Cooling and backup power change breakdowns and outages.
+- **What stands there counts.** `Campus.settle()` counts desks, racks and laboratories, and the rest of the game reads those figures. `Campus.effects()` turns comfort, rest, meeting seats and teams that sit together into morale and productivity; an ordinary office changes next to nothing. Backup power changes outages; cooling and electricity have a chapter of their own.
 - **The older commands still work.** Buying desks or GPU rooms from the lists puts them into the building. What finds no space on the company's land stands in rented rooms elsewhere (`away`), so nothing is lost.
 - **`Campus.shell()`** lays out the five offices a company can move into, and the building an older save gets.
 
@@ -54,13 +55,26 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 
 Every entry in `w.infra.sites` has a `plan`, built from the same data as `w.campus`, and `fx`, what `Campus.measure()` found in it. `Centre.plan(w, place)` gives the building at a place: 0 is the office, any other number a site. Building mode, bills and checks work the same everywhere; `at` in `Build.ROOMS` and `Build.ITEMS` says what belongs only in one kind of building.
 
-Equipment is counted in rack loads: an ordinary rack is one load and holds 12 cards, a dense rack is two. `Centre.slots()` is the smaller one of racks and power, so racks without a transformer stay dark. Cooling, backup power, core switches, control desks, benches, spare parts and guards feed into figures the game already had: `Infra.clusters()`, `scaling()`, `steady()`, `energy_factor()` and `weekly()`, outages in `Hosting` and incidents in `Events`. The ready-made buildings give what their descriptions in `Ai.SITES` say; the `centres` test holds them to it. Technicians are employees with `site`; `Centre.posted()` decides where somebody works.
+Racks, circuits, backup power and switches are counted in rack loads: an ordinary rack is one load and holds 12 cards, a dense rack is two, an immersion bath four. `Centre.slots()` is the smaller one of racks and circuits, so racks without a transformer stay dark. Backup power, core switches, control desks, benches, spare parts and guards feed into figures the game already had: `Infra.clusters()`, `scaling()`, `steady()` and `weekly()`, outages in `Hosting` and incidents in `Events`. The ready-made buildings give what their descriptions in `Ai.SITES` say; the `centres` test holds them to it. Technicians are employees with `site`; `Centre.posted()` decides where somebody works.
+
+## Heat and electricity
+
+`Energy.building()` works out one building: it shares the kilowatts of the machines among the machine rooms that `Campus.measure()` listed in `fx.halls`, and answers for each room with its heat, its cooling, its temperature and the speed its cards reach.
+
+- **Heat** is what the machines in a room draw, plus its lights. Liquid cooling takes most of it straight from the chips. Air units take what their size allows, less when a room is larger than they reach (`cover`), and never more than fits through the racks (`PER_RACK`, more with coolers in the row or a closed aisle). Chillers take what is left, wherever they stand.
+- **Temperature**: what cooling doesn't take has to go through walls and ceiling, `LOSS` kW for each degree and square metre. So a large room gets less hot than a small one, and a warm region is harder than a cold one. Above `WARM` cards slow down; at `HOT` so many switch off that the room stays there.
+- **Electricity** is machines + cooling (heat divided by the unit's COP) + losses + the building itself. PUE is the first three divided by the first. `Energy.state()` keeps today's answer for all buildings until something changes; a plan's `fx.sig` tells it so. Whoever changes `fx` by hand has to change `sig` too.
+- **The bill**: `flows()` follows one building through a day. Wind and reactors come first, then panels by day, then batteries, and the grid gives the rest. `bill()` adds all buildings, contracts, agreements and parks; `daily()` posts it. The weather comes from `sin` of the day, not from the game's random numbers, so looking at it changes nothing.
+- **No surprises**: `Infra.buy_gpus()` and `upgrade_gpus()` refuse cards that a room could not cool or a line not feed. `trouble_with()` says why, `fit_price()` and `fit_out()` offer to build what is missing. `Campus.trouble()` refuses a plan with racks and no cooling. `Infra.build_site()` wants an agreement with the grid operator first.
+- **Older companies** get agreements for what they already run and enough cooling as a present (`plan.gift`), so that nothing they own runs slower: `Energy.adopt()`.
+
+Things with `out` in `Build.ITEMS` stand on free land; those with `roof` may also lie on a flat roof, which is simply the floor above the room (`item.floor` = the room's floor + 1). A new room above them has to wait until they are gone.
 
 ## From data to customers
 
 1. `Data.blend()` turns the chosen datasets into one set of figures: tokens, quality, content, languages.
 2. `Models.evaluate()` decides what a design is worth. The form's forecast, the finished model and its report all come from this one function, as a list of parts that add up to the capability.
-3. A run takes engineering work, then computing from `Infra.split()`, then an evaluation. The settings count for the part of the run they were used in.
+3. A run takes engineering work, then computing from `Infra.split()`, then an evaluation. The settings count for the part of the run they were used in. Number format, checkpoints, night training, trial runs and the order of the material (`Ai.PRECISION`, `Ai.SAVING`, `Ai.WHEN`) have defaults that change nothing, so designs of older saves mean what they always did.
 4. A model has an ability for each of 12 benchmarks. `Models.fit()` weighs them for a market; that figure, not the headline capability, decides what customers think.
 5. `Hosting` turns customers into computing needed, answer times and uptime, which change satisfaction, reputation and word of mouth.
 
@@ -82,7 +96,7 @@ Rivals use the same benchmarks, the same `Models.fit()` and the same `Market.app
 
 A save is written to a new file, read back and checked, and only then replaces the old one, which becomes a backup (the latest six stay). A damaged save falls back to the newest good backup.
 
-When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. The `oldsaves` test opens seven games made with earlier versions and plays on.
+When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. Version 6 adds heat and electricity: see above. The `oldsaves` test opens nine games made with earlier versions and plays on.
 
 ## The calendar
 

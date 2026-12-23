@@ -67,6 +67,7 @@ func open() -> void:
 	view.building.low = true
 	view.crowd.visible = false
 	view.choose("", 0)
+	view.show_heat()
 	view.level = mini(view.level, Campus.floors(draft) - 1) # from the roof to the highest floor
 	view._apply_level()
 	_lay_grid()
@@ -148,7 +149,7 @@ func _refresh(whole: bool) -> void:
 	if view.level > view.highest():
 		view.level = view.highest()
 		view._apply_level()
-	if whole:
+	if whole or view.level > 0: # what lies on a roof changes the roof too
 		_lay_grid()
 		view.building.show_campus(draft)
 	else:

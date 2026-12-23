@@ -20,7 +20,8 @@ if (-not $SkipTests) {
   $parts = "stages","market","books","oldsaves","competitors","saves","start","words","autonomy","people","business","damage","levels","eras","years",
     "hardware","datasets","laboratory","design","training","costs","bench","versions","hosting","api","managers","nothing_real",
     "construction","placing","paying","seating","land","shells","buildsaves","floors","lifts",
-    "centres","centre_work","technicians","centre_saves"
+    "centres","centre_work","technicians","centre_saves",
+    "heat","cooling","electricity","sunlight","agreements","plants","ways","academy","handover"
   # as many at a time as the processor has cores
   $most = [Math]::Max(2, [Math]::Min(12, [int]([Environment]::ProcessorCount / 2)))
   $jobs = @()

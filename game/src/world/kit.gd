@@ -565,6 +565,8 @@ static func _model(m: Mold, kind: String, look: int) -> void:
 			_monitor(m, Vector3(0.35, 0.755, -0.35), -0.1, 0.52, 0.31)
 			m.look(0.3, 0.0, 0.7).box(Vector3(0, 0.62, -0.81), Vector3(0.9, 0.16, 0.012), ORANGE, 0.004)
 			_chair(m, Vector3(0, 0, 0.36), PI, Color("3d4653"))
+		_:
+			Works.model(m, kind)
 
 # ---------- people ----------
 

@@ -24,13 +24,15 @@ func _ready() -> void:
 		if DirAccess.dir_exists_absolute(dir):
 			for f in DirAccess.get_files_at(dir):
 				DirAccess.remove_absolute(dir + "/" + f)
-	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS:
+	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS:
 		if part == "" or part == p:
 			var before := failed
 			if p in AiTests.PARTS:
 				Callable(AiTests, p).call(self)
 			elif p in CampusTests.PARTS:
 				Callable(CampusTests, p).call(self)
+			elif p in EnergyTests.PARTS:
+				Callable(EnergyTests, p).call(self)
 			else:
 				call("test_" + p)
 			print("%s  %s" % ["ok   " if failed == before else "FAILED", p])

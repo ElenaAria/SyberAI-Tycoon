@@ -24,15 +24,16 @@ const NETS := {
 	"fast": {"year": 2010.0, "name": "Ethernet 100", "gbps": 100.0, "price": 1500.0, "stage": 1},
 	"lattice": {"year": 2016.0, "name": "Lattice 400", "gbps": 400.0, "price": 5200.0, "stage": 2},
 	"optical": {"year": 2023.0, "name": "Lattice Optical 1600", "gbps": 1600.0, "price": 16000.0, "stage": 4},
+	"photon": {"year": 2029.0, "name": "Photon link 6400", "gbps": 6400.0, "price": 41000.0, "stage": 4},
 }
 const FLASH_TB_PRICE := 260.0
 ## A building of its own for hardware, in a region where the company has an office.
 ## slots: cards the finished building holds; the player can change all of it afterwards (see Centre)
 const SITES := {
-	"plot": {"name": "Site of your own", "slots": 0, "price": 190000.0, "month": 5000.0, "days": 10, "power": 1.0, "steady": 0.0, "stage": 2, "text": "Land, a gatehouse and a power line. You design the data centre yourself."},
-	"hall": {"name": "Machine hall", "slots": 288, "price": 620000.0, "month": 13000.0, "days": 45, "power": 1.0, "steady": 0.15, "stage": 2},
-	"centre": {"name": "Data centre", "slots": 1536, "price": 3400000.0, "month": 62000.0, "days": 90, "power": 0.85, "steady": 0.35, "stage": 3},
-	"campus": {"name": "Data centre campus", "slots": 12288, "price": 24000000.0, "month": 420000.0, "days": 160, "power": 0.72, "steady": 0.55, "stage": 4},
+	"plot": {"name": "Site of your own", "slots": 0, "kw": 500.0, "price": 190000.0, "month": 5000.0, "days": 10, "power": 1.0, "steady": 0.0, "stage": 2, "text": "Land, a gatehouse and a power line. You design the data centre yourself."},
+	"hall": {"name": "Machine hall", "slots": 288, "kw": 500.0, "price": 620000.0, "month": 13000.0, "days": 45, "power": 1.0, "steady": 0.15, "stage": 2},
+	"centre": {"name": "Data centre", "slots": 1536, "kw": 2500.0, "price": 3400000.0, "month": 62000.0, "days": 90, "power": 0.85, "steady": 0.35, "stage": 3},
+	"campus": {"name": "Data centre campus", "slots": 12288, "kw": 15000.0, "price": 24000000.0, "month": 420000.0, "days": 160, "power": 0.72, "steady": 0.55, "stage": 4},
 }
 const CLOUD_GB_PER_CU := 12.0
 const RESERVED := {"rate": 0.64, "days": 365}
@@ -146,6 +147,8 @@ const METHODS := {
 	"instruct": {"name": "Instruction tuning", "stage": 0, "topic": "instruct", "new": false, "work": 0.3, "compute": 0.1, "vram": 1.0, "tokens": 0.02, "epochs": 3.0, "lr": 0.1, "cap": 1.0, "focus": 0.0, "dims": {"instruction": 7.0, "enterprise": 1.5, "turkish": 1.0, "english": 1.0}, "labels": true, "text": "Teaches a model to do what people ask."},
 	"lora": {"name": "LoRA", "stage": 0, "topic": "adapters", "new": false, "work": 0.22, "compute": 0.05, "vram": 0.3, "tokens": 0.01, "epochs": 3.0, "lr": 0.7, "cap": 0.5, "focus": 3.5, "text": "Trains small adapters and leaves the model itself alone. Quick and cheap."},
 	"qlora": {"name": "QLoRA", "stage": 1, "topic": "qlora", "new": false, "work": 0.22, "compute": 0.04, "vram": 0.1, "tokens": 0.01, "epochs": 3.0, "lr": 0.7, "cap": 0.4, "focus": 3.0, "text": "Adapters on a compressed model: a third of LoRA's memory."},
+	"student": {"name": "Distillation", "stage": 1, "topic": "distill", "new": true, "teacher": true, "work": 0.6, "compute": 0.4, "vram": 1.0, "tokens": 0.4, "epochs": 1.0, "lr": 1.0, "text": "A new, usually smaller model learns from an earlier one. The better the teacher, the better the student."},
+	"rl": {"name": "Reinforcement learning", "stage": 2, "topic": "rl", "new": false, "work": 0.5, "compute": 0.3, "vram": 1.1, "tokens": 0.01, "epochs": 2.0, "lr": 0.1, "cap": 1.6, "focus": 1.0, "dims": {"reasoning": 7.0, "math": 7.0, "coding": 5.0, "knowledge": -1.0}, "text": "Tries, gets a score, tries again. Strong for reasoning, mathematics and code; slow and hungry for computing."},
 }
 ## need: research topic; cap changes only the benchmark for long texts
 const CONTEXTS := {
@@ -159,6 +162,23 @@ const QUANTS := {
 	"full": {"name": "Full precision", "cap": 0.0, "serve": 1.0, "text": "Best answers, most computing for each customer."},
 	"int8": {"name": "8-bit", "cap": -0.5, "serve": 0.72, "topic": "quant", "text": "Nearly the same answers for a quarter less computing."},
 	"int4": {"name": "4-bit", "cap": -2.0, "serve": 0.5, "topic": "quant", "text": "Half the computing, noticeably weaker answers."},
+}
+## Number format in training. speed: against 16 bits; vram: memory; cap: capability; risk: setbacks
+const PRECISION := {
+	"full": {"name": "32 bits", "speed": 0.62, "vram": 1.8, "cap": 0.5, "risk": 0.6, "text": "Exact and slow. Runs hardly ever fail."},
+	"half": {"name": "16 bits", "speed": 1.0, "vram": 1.0, "cap": 0.0, "risk": 1.0, "text": "What most laboratories use."},
+	"eight": {"name": "8 bits", "speed": 1.4, "vram": 0.62, "cap": -0.7, "risk": 1.7, "topic": "low_precision", "text": "Much faster with half the memory. A little weaker, and less steady."},
+}
+## keep: what is left of a run after a setback; speed: what saving costs
+const SAVING := {
+	"weekly": {"name": "Every week", "keep": 0.5, "speed": 1.02, "text": "Hardly any delay, but a setback costs half the run."},
+	"daily": {"name": "Every day", "keep": 0.72, "speed": 1.0, "text": "A sensible middle."},
+	"hourly": {"name": "Every hour", "keep": 0.95, "speed": 0.96, "topic": "checkpoints", "text": "Setbacks cost next to nothing. Saving slows the run a little."},
+}
+## When the company's own cards train.
+const WHEN := {
+	"always": {"name": "Day and night", "text": "As fast as possible."},
+	"night": {"name": "Only at night", "text": "Takes twice as long. With a day and night price or batteries, electricity costs much less."},
 }
 const RATES := [0.00001, 0.00003, 0.0001, 0.0003, 0.001, 0.003, 0.01]
 const BATCHES := [16, 32, 64, 128, 256, 512, 1024, 2048, 4096]

@@ -214,10 +214,16 @@ static func expert(w: Dictionary) -> void:
 			if Infra.build_room(w) != "" and stage >= 2:
 				for r in w.infra.regions:
 					if spare > 3.0 * Ai.SITES.hall.price:
+						if Energy.booked(w, r, true) < Energy.promised(w, r) + 500.0:
+							Energy.sign_grid(w, "middle", r)
 						Infra.build_site(w, "hall", r)
 		var wish: float = maxf(Infra.serving_need(w) * 1.6, w.infra.cloud * 0.9)
 		var n: int = mini(Infra.slots(w) - Infra.cards(w), mini(int(spare * 0.25 / Infra.gpu_price(w, best)), ceili((wish - Infra.owned_cu(w)) / C.GPUS[best].cu)))
 		if n > 0 and spare > 100000.0:
+			var then: Dictionary = w.infra.gpus.duplicate()
+			then[best] = int(then.get(best, 0)) + n
+			if Energy.trouble_with(w, then):
+				Energy.fit_out(w, then)
 			Infra.buy_gpus(w, best, n)
 		for k in w.infra.gpus:
 			if Infra.broken(w, k) > 3:

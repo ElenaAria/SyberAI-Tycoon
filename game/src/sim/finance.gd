@@ -4,7 +4,7 @@ extends RefCounted
 ## profit and loss, cash flow and balance sheet always agree:
 ##   cash + equipment = loans + paid-in capital + retained earnings
 
-const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "other_income": "Other income"}
+const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
 const COSTS := {
 	"payroll": "Payroll", "hiring": "Recruitment", "training": "Staff training", "rent": "Rent",
 	"cloud": "Cloud computing", "power": "Power and hardware upkeep", "hosting": "Hosting and API operations", "research": "Research", "models": "Model development", "data": "Data acquisition",
@@ -167,7 +167,7 @@ static func run_rate(w: Dictionary) -> Dictionary:
 	var cost := 0.0
 	for k in out:
 		cost += out[k]
-	var income := Products.mrr(w) + Contracts.monthly(w)
+	var income := Products.mrr(w) + Contracts.monthly(w) + Energy.month_income(w) + Infra.rented_month(w)
 	return {"by": out, "cost": cost, "income": income, "net": income - cost}
 
 ## Months the cash lasts at today's pace; 999 when the company earns more than it spends.
@@ -205,7 +205,9 @@ static func daily(w: Dictionary) -> void:
 			d.spent += spend
 			post(w, BUDGET_CAT.get(d.id, "operations"), -spend)
 	post(w, "cloud", -Infra.cloud_month(w) / 30.0)
-	post(w, "power", -Infra.power_month(w) / 30.0)
+	post(w, "power", -Infra.upkeep_month(w) / 30.0)
+	Energy.daily(w)
+	post(w, "compute_sales", Infra.rented_month(w) / 30.0)
 	post(w, "hosting", -Hosting.month_cost(w) / 30.0)
 	var fin: Dictionary = w.fin
 	if fin.cash < 0.0:

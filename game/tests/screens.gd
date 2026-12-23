@@ -64,9 +64,19 @@ func _ready() -> void:
 	Game.w = w
 	Game.slot = "screens"
 	Game._begin()
-	for s in ["campus", "home", "progress", "news", "depts", "dept", "people", "person", "hiring", "research", "hardware", "data", "models", "design", "training", "registry", "model", "bench", "hosting", "shop", "products", "contracts", "infra", "market", "rivals", "rival", "world", "finance", "investors", "autonomy"]:
+	var world_only := OS.get_cmdline_user_args().has("--world")
+	var only := OS.get_cmdline_user_args().has("--long")
+	for s in [] if world_only else ["energy", "hardware", "design", "research"] if only else ["campus", "home", "progress", "news", "depts", "dept", "people", "person", "hiring", "research", "hardware", "energy", "data", "models", "design", "training", "registry", "model", "bench", "hosting", "shop", "products", "contracts", "infra", "market", "rivals", "rival", "world", "finance", "investors", "autonomy"]:
 		app.go(s, {"dept": "ml", "person": int(w.staff[1].id), "rival": "helion", "model": int(w.models[-1].id) if w.models else 0}.get(s))
 		await _shot(s)
+		if OS.get_cmdline_user_args().has("--long") and s in ["energy", "hardware", "design", "research"]: # the lower parts of long pages
+			var roll: ScrollContainer = app.find_children("*", "ScrollContainer", true, false).filter(func(x): return x.is_visible_in_tree() and x.size.x > 700.0)[0]
+			for k in 3:
+				roll.scroll_vertical = int((k + 1) * (roll.size.y - 60.0))
+				await _shot("%s-%d" % [s, k + 2])
+	if only:
+		get_tree().quit()
+		return
 	app.go("campus")
 	Game.speed = 2
 	for i in 90: await get_tree().process_frame
@@ -90,7 +100,20 @@ func _ready() -> void:
 	app.leave_building()
 	app.world.set_level(9)
 	await _shot("campus-roof")
+	w.fin.cash += 5e6
+	print("panels: '", Energy.cover_roof(w, 0), "'")
+	app.world.sync(w)
+	app.redraw()
+	await _shot("campus-solar")
 	app.world.set_level(0)
+	app.world.heat = true
+	app.world.sync(w)
+	app.redraw()
+	await _shot("campus-heat")
+	app.world.heat = false
+	app.go("energy")
+	await _shot("energy-solar")
+	app.go("campus")
 	# data centres: a ready-made one, and an empty site while something is built on it
 	for k in ["centre", "plot"]:
 		w.infra.sites.append(Centre.found(w, k, w.co.region, 0, 0, true))
@@ -110,6 +133,27 @@ func _ready() -> void:
 			app.redraw()
 			await _shot("site-%s-%s" % [k, t[0]])
 		app.leave_building()
+	# everything that stands outside
+	var far: Dictionary = w.infra.sites[-1]
+	var plan: Dictionary = far.plan.duplicate(true)
+	var land := Campus.bounds(plan)
+	for k in ["reactor", "mill_2", "mill_2", "substation", "field", "field", "megabatt", "megabatt", "tower", "mill", "garden", "solar_3", "solar_3", "solar_3"]:
+		var there := false
+		for z in range(land.position.y + 1, land.end.y - 9):
+			for x in range(land.position.x + 1, land.end.x):
+				if not there and Campus.place(plan, k, x, z, 0) == "":
+					there = true
+		if not there: print("no place for ", k)
+	far.plan = plan
+	Campus.settle(w)
+	app.visit(int(far.id))
+	app.world.sync(w)
+	app.world.rig.look_at_land(plan, false)
+	app.redraw()
+	await _shot("site-power")
+	if world_only:
+		get_tree().quit()
+		return
 	app.go("hardware")
 	await _shot("hardware-sites")
 	app.visit(0)

@@ -6,6 +6,7 @@ extends RefCounted
 
 const LIST := {
 	"gpu_shortage": {"name": "Graphics card shortage", "text": "Chip factories can't keep up. Hardware and cloud computing cost more.", "days": [60, 140], "mods": {"gpu": 1.6, "compute": 1.3}, "p": 1.0},
+	"energy_crisis": {"name": "Energy crisis", "text": "Gas and electricity are scarce. Whoever has no fixed price or no panels pays dearly.", "days": [90, 220], "mods": {"energy": 1.75}, "p": 0.6},
 	"cheap_compute": {"name": "Computing glut", "text": "New data centres opened. Computing is cheap for a while.", "days": [60, 120], "mods": {"gpu": 0.8, "compute": 0.75}, "p": 0.8},
 	"boom": {"name": "Investment boom", "text": "Money is looking for AI companies. Valuations rise.", "days": [90, 200], "mods": {"invest": 1.4, "wages": 1.08}, "p": 0.9},
 	"downturn": {"name": "Industry downturn", "text": "Customers postpone spending and investors wait.", "days": [90, 200], "mods": {"invest": 0.65, "demand": 0.72, "interest": 1.25, "wages": 0.95}, "p": 0.8},

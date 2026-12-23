@@ -138,7 +138,7 @@ static func usual_arch(w: Dictionary, own := true) -> String:
 static func blank(w: Dictionary) -> Dictionary:
 	var home: String = Ai.REGION_LANGS[w.co.region][0]
 	return {"name": "", "category": "general", "params": usual_params("small"), "arch": usual_arch(w, false), "context": 8, "quant": "full", "langs": ["en"] if home == "en" else ["en", home], "method": "pretrain", "focus": w.co.focus,
-		"sets": [], "cluster": "all", "epochs": 1, "lr": 0.0003, "batch": 128, "budget": 0.0, "max_days": 0, "max_cost": 0.0, "version": "", "parent": 0}
+		"sets": [], "cluster": "all", "epochs": 1, "lr": 0.0003, "batch": 128, "budget": 0.0, "max_days": 0, "max_cost": 0.0, "bits": "half", "keep": "daily", "when": "always", "trial": false, "order": false, "auto": false, "version": "", "parent": 0}
 
 ## A sensible starting point; the form lets the player change every part of it.
 static func design(w: Dictionary, parent := {}) -> Dictionary:
@@ -222,6 +222,13 @@ static func problem(w: Dictionary, d: Dictionary) -> String:
 	if rel(d.params) > Ai.CATEGORIES[d.category].get("max", 1e9):
 		return "A small efficient model can't have that many parameters."
 	var parent := Rnd.model(w, int(d.parent))
+	for x in [[Ai.PRECISION, d.get("bits", "half")], [Ai.SAVING, d.get("keep", "daily")], [Ai.WHEN, d.get("when", "always")]]:
+		if not x[0].has(x[1]) or not option_open(w, x[0], x[1]):
+			return "That way of training needs a research topic first."
+	if d.get("order", false) and not w.rnd.done.has("curriculum") or d.get("auto", false) and not w.rnd.done.has("schedules"):
+		return "That way of training needs a research topic first."
+	if Ai.METHODS[d.method].get("teacher", false) and (parent.is_empty() or parent.retired):
+		return "A student needs a teacher: choose one of your models."
 	if not Ai.METHODS[d.method].new and (parent.is_empty() or parent.retired):
 		return "That method improves an earlier model. Choose one."
 	if d.langs.is_empty():
@@ -274,6 +281,8 @@ static func evaluate(w: Dictionary, d: Dictionary, blend := {}, penalty := -1.0)
 	if blend.is_empty():
 		blend = Data.blend(w, d.sets)
 	var lost := settings_loss(w, d, blend.tokens)
+	if d.get("trial", false):
+		lost.sum *= 0.5 # the trial run showed most of what is wrong with the settings
 	if penalty >= 0.0:
 		lost.sum = penalty
 	var team := _team(w)
@@ -293,6 +302,10 @@ static func evaluate(w: Dictionary, d: Dictionary, blend := {}, penalty := -1.0)
 			parts.append(["Lessons from the earlier version", 1.8 + gain_so_far])
 		if rel(d.params) <= 9.0 and Rnd.effect(w, "small") > 0.0:
 			parts.append(["Learning from your strongest model", Rnd.effect(w, "small")])
+		if m.get("teacher", false): # a good teacher lifts a small student a long way
+			parts.append(["What the teacher knows", clampf((parent.get("capability", 0.0) - at_size(d.params, "base")) * 0.24, 0.0, 8.0)])
+		if d.get("order", false):
+			parts.append(["Easy material first", 0.9])
 		if quant.cap != 0.0:
 			parts.append(["Quantisation", quant.cap])
 		if d.langs.size() > 2:
@@ -315,6 +328,8 @@ static func evaluate(w: Dictionary, d: Dictionary, blend := {}, penalty := -1.0)
 			var gain: float = m.get("focus", 0.0) * Ai.SEGMENT_DIMS[d.focus].get(k, 0.0) / strong + m.get("dims", {}).get(k, 0.0)
 			gain = gain * good if gain > 0.0 else m.get("other", 0.0)
 			tuned[k] = clampf(tuned.get(k, 0.0) + gain, -8.0, 16.0)
+	if format_of(d).cap != 0.0:
+		parts.append(["Number format", format_of(d).cap])
 	if d.budget > 0.0:
 		parts.append(["Extra development budget", minf(3.5, 1.1 * log(1.0 + d.budget / budget_unit(d)) / log(2.0))])
 	var cap := 0.0
@@ -331,14 +346,21 @@ static func evaluate(w: Dictionary, d: Dictionary, blend := {}, penalty := -1.0)
 	var same: float = 1.0 if m.new else 0.0
 	var work: float = at_size(d.params, "work") * m.work * (1.0 + 0.06 * maxf(0.0, d.langs.size() - 2.0) * same)
 	var waste: float = 1.28 - 0.32 * Staff.eff(w, "training")
-	var compute: float = at_size(d.params, "compute") * m.compute * arch.compute * ctx.compute * (1.0 - Rnd.effect(w, "train")) * waste * (0.55 + 0.45 * d.epochs / m.epochs)
+	var compute: float = at_size(d.params, "compute") * m.compute * arch.compute * ctx.compute * (1.0 - Rnd.effect(w, "train")) * waste * (0.55 + 0.45 * d.epochs / m.epochs) * (1.06 if d.get("trial", false) else 1.0) * (1.04 if d.get("order", false) else 1.0)
 	var gear := gear_of(w, d, blend.tokens)
 	var hands: float = maxf(0.05, Staff.could(w, "ml") + 0.35 * Staff.out(w, "data"))
 	var off: float = log(d.lr / best_rate(d)) / log(10.0)
 	var train_days: float = compute / maxf(0.02, gear.cu * gear.speed)
 	return {"parts": parts, "capability": cap, "skills": skills, "nature": own, "tuned": tuned, "gain": gain_so_far, "work": work, "compute": compute, "days": work / hands + train_days + eval_days(w, d), "train_days": train_days, "cu": gear.cu, "speed": gear.speed, "use": gear.use,
 		"vram_need": gear.need, "vram_have": gear.have, "money": compute / maxf(0.05, gear.speed) * Infra.cu_cost(w) / 30.0, "serve": at_size(d.params, "serve") * arch.serve * cat.serve * ctx.serve * quant.serve, "tb": at_size(d.params, "tb") * (1.0 if quant.serve == 1.0 else 0.6),
-		"risk": 0.004 * (1.2 - Staff.eff(w, "training")) * (1.0 + 5.0 * maxf(0.0, off - 0.2)), "volume": reach, "blend": blend, "settings": lost, "gap": 0.03 + 0.09 * lost.epochs + 0.02 * maxf(0.0, -volume)}
+		"risk": 0.004 * (1.2 - Staff.eff(w, "training")) * (1.0 + 5.0 * maxf(0.0, off - 0.2)) * format_of(d).risk * (0.6 if d.get("trial", false) else 1.0), "volume": reach, "blend": blend, "settings": lost, "gap": 0.03 + 0.09 * lost.epochs + 0.02 * maxf(0.0, -volume)}
+
+static func format_of(d: Dictionary) -> Dictionary:
+	return Ai.PRECISION[d.get("bits", "half")]
+
+## What the way of training does to its speed.
+static func pace_of(d: Dictionary) -> float:
+	return format_of(d).speed * Ai.SAVING[d.get("keep", "daily")].speed * (0.45 if d.get("when", "always") == "night" else 1.0)
 
 static func budget_unit(d: Dictionary) -> float:
 	return 3000.0 + at_size(d.params, "compute") * Ai.METHODS[d.method].compute * 8.0
@@ -415,13 +437,13 @@ static func gear_of(w: Dictionary, d: Dictionary, tokens: float, shares := {}) -
 		have += c.vram * (part / maxf(0.001, c.cu * c.train))
 	use = use / cu if cu > 0.0 else 0.0
 	var b: float = d.batch / best_batch(d.params)
-	var need: float = rel(d.params) * 16.0 * Ai.ARCHS[d.arch].vram * Ai.CONTEXTS[d.context].vram * Ai.METHODS[d.method].vram * clampf(0.8 + 0.2 * b, 0.8, 2.4)
+	var need: float = rel(d.params) * 16.0 * Ai.ARCHS[d.arch].vram * Ai.CONTEXTS[d.context].vram * Ai.METHODS[d.method].vram * format_of(d).vram * clampf(0.8 + 0.2 * b, 0.8, 2.4)
 	var fits: float = clampf(pow(have / need, 0.8), 0.12, 1.0)
 	use *= (1.0 - 0.25 * exp(-1.6 * b)) * fits
 	var tb: float = tokens * Ai.TB_PER_BILLION
 	if tb > 1.0 and w.infra.flash < tb:
 		use *= 0.95 # cards wait for the disks
-	return {"cu": cu, "use": use, "speed": use / (Infra.NORMAL_USE * 0.95), "need": need, "have": have}
+	return {"cu": cu, "use": use, "speed": use / (Infra.NORMAL_USE * 0.95) * pace_of(d), "need": need, "have": have}
 
 static func eval_days(w: Dictionary, d := {}) -> float:
 	return 12.0 * (1.0 - Rnd.effect(w, "eval")) * (1.0 if d.is_empty() or Ai.METHODS[d.method].tokens >= 0.4 else 0.6)
@@ -564,10 +586,13 @@ static func _train_day(w: Dictionary, p: Dictionary, shares: Dictionary, cost: f
 	if p.log.size() > 240:
 		p.log = range(0, p.log.size(), 2).map(func(i): return p.log[i])
 	var off: float = log(p.design.lr / best_rate(p.design)) / log(10.0)
-	var risk: float = 0.004 * (1.2 - Staff.eff(w, "training")) * (1.0 + 5.0 * maxf(0.0, off - 0.2))
+	var risk: float = 0.004 * (1.2 - Staff.eff(w, "training")) * (1.0 + 5.0 * maxf(0.0, off - 0.2)) * format_of(p.design).risk * (0.6 if p.design.get("trial", false) else 1.0)
+	if p.design.get("auto", false) and part >= 0.6 and not p.eased:
+		p.eased = true
 	if p.compute_done < p.compute * 0.95 and R.chance(w, risk):
-		p.compute_done *= 0.72
-		p.penalty *= 0.72
+		var keep: float = Ai.SAVING[p.design.get("keep", "daily")].keep
+		p.compute_done *= keep
+		p.penalty *= keep
 		p.setbacks = int(p.setbacks) + 1
 		World.news(w, "alert", "The training run of {model} {version} became unstable and went back to an earlier checkpoint.", {"model": p.name, "version": p.version})
 	if p.compute_done >= p.compute - 0.0001:
@@ -579,7 +604,7 @@ static func _finish(w: Dictionary, p: Dictionary) -> void:
 	var d: Dictionary = p.design
 	var e := evaluate(w, d, p.blend, p.penalty)
 	var calm: float = 1.0 if Ai.METHODS[d.method].tokens >= 0.4 else 0.35
-	var luck: float = R.normal(w) * 1.6 * calm
+	var luck: float = R.normal(w) * 1.6 * calm * (0.5 if d.get("trial", false) else 1.0)
 	var parts: Array = e.parts.duplicate(true)
 	if p.cut > 0.0:
 		parts.append(["Training ended early", -p.cut])

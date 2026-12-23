@@ -172,7 +172,7 @@ static func think(w: Dictionary) -> Array:
 	var tired: Array = w.staff.filter(func(e): return e.role != "ceo" and e.learning.is_empty() and Staff.main_skill(e) < C.LEVEL_SKILL[int(e.level)] - 1.0)
 	if tired and w.staff.filter(func(e): return not e.learning.is_empty()).size() < maxi(1, w.staff.size() / 8):
 		var e: Dictionary = tired[0]
-		out.append(_idea("course_%d" % int(e.id), "courses", "course", [int(e.id), C.DEPTS[e.dept].skill], "Send {name} on a course", {"name": e.name}, "Their skill is below what their level asks for.", {}, Staff.course_cost(e), 0, "morale"))
+		out.append(_idea("course_%d" % int(e.id), "courses", "course", [int(e.id), C.DEPTS[e.dept].skill], "Send {name} on a course", {"name": e.name}, "Their skill is below what their level asks for.", {}, Staff.course_cost(w, e), 0, "morale"))
 	for e in w.staff:
 		if e.role != "ceo" and int(w.day) - int(e.reviewed) > 200:
 			out.append(_idea("review_%d" % int(e.id), "reviews", "review", [int(e.id)], "Hold a performance review with {name}", {"name": e.name}, "The last review was more than six months ago.", {}, 0.0, 0, "morale"))
@@ -334,10 +334,15 @@ static func problems(w: Dictionary) -> Array:
 		var place := {"place": "=" + Ai.SITES[x.kind].name}
 		if int(x.fx.load) > int(x.fx.feeds):
 			add.call("{place}: some racks have no power. Build another transformer.", place, "campus")
-		if Centre.cooled(x) < 0.95:
-			add.call("{place}: the halls are too hot. Cards run slower and break sooner.", place, "campus")
-		elif Centre.part(x.fx.net, Centre.powered(x.fx)) < 0.95:
+		if Centre.part(x.fx.net, Centre.powered(x.fx)) < 0.95:
 			add.call("{place}: too few core switches. Large training runs wait.", place, "campus")
+	for p in Energy.state(w).places:
+		var o := Energy.place(w, p)
+		var there := {"place": Centre.title(w, p), "n": T.degrees(o.temp)}
+		if o.temp > 30.0:
+			add.call("{place}: {n} in the server rooms. Cards run slower and may burn.", there, "energy")
+		elif o.lit < 0.99:
+			add.call("{place}: the power line is too weak, and some racks are dark.", there, "energy")
 	if Centre.in_office(w) > int(w.infra.desks):
 		add.call("Some people have no desk.", {}, "campus")
 	for e in w.staff:

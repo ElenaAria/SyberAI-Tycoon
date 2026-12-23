@@ -96,26 +96,43 @@ static func _office_facts(app: App, w: Dictionary) -> Array:
 	var rows := [_line("People here", T.t("{a} of {b}", {"a": app.world.crowd.present(), "b": n})), _line("Workstations", T.t("{a} for {b} people", {"a": int(w.infra.desks), "b": n}), Ui.BAD if n > int(w.infra.desks) else Ui.INK),
 		_line("Floor space", "%s m²" % T.num(f.m2)), _line("Comfort at the desks", T.dec(f.comfort, 0), Ui.score_color(f.comfort)),
 		_line("Effect on morale", ("+" if e.morale >= 0.0 else "–") + T.dec(absf(e.morale)), Ui.GOOD if e.morale >= 0.0 else Ui.BAD), _line("Effect on work", ("+" if e.work >= 1.0 else "–") + T.pct(absf(e.work - 1.0), 1), Ui.GOOD if e.work >= 1.0 else Ui.BAD)]
+	var o := Energy.place(w, 0)
+	rows.append(_line("Electricity", "%s / %s kW" % [T.kw(o.draw), T.num(o.supply)], Ui.INK if o.draw < o.supply * 0.95 else Ui.BAD))
+	if o.halls:
+		rows.append(_line("Server room", T.degrees(o.temp), Volt.warmth(o.temp)))
 	var away: Dictionary = w.campus.away
 	if int(away.racks) + int(away.labs) + int(away.desks) > 0:
 		rows.append(Ui.soft("Some equipment stands in rented rooms elsewhere, because this land has no space for it.", {}, 13))
 	return rows
 
-## Supply and need of a data centre, in rack loads.
-static func _supply(name: String, have: float, need: float) -> Control:
+## Supply and need of a building.
+static func _supply(name: String, have: float, need: float, unit := "") -> Control:
 	var part := Centre.part(have, need)
-	return _line(name, "%d / %d" % [have, need], Ui.GOOD if part >= 1.0 else (Ui.AMBER if part >= 0.7 else Ui.BAD))
+	return _line(name, "%s / %s%s" % [T.num(have), T.num(need), unit], Ui.GOOD if part >= 1.0 else (Ui.AMBER if part >= 0.7 else Ui.BAD))
 
-static func _supplies(fx: Dictionary) -> Array:
+## What a building needs with the cards in it now, or with every place taken by the best cards of today.
+static func _supplies(w: Dictionary, fx: Dictionary, p: int, full := false) -> Array:
 	var load := float(Centre.powered(fx))
-	return [_supply("Power", fx.feeds, fx.load), _supply("Cooling", fx.cool, load), _supply("Backup power", fx.ups, load), _supply("Core switches", fx.net, load)]
+	var o := Energy.preview(w, fx, p, full)
+	var can := Energy.spare(o)
+	var heat := 0.0
+	for h in o.halls:
+		can += h.can
+		heat += h.heat
+	var rows := [_supply("Power circuits, in racks", fx.feeds, fx.load)] if p != 0 else []
+	rows.append_array([_supply("Power, kW", fx.kw + Energy.YARD if p != 0 else Energy.line(w), o.need), _supply("Cooling, kW", can, heat), _line("Hottest server room", T.degrees(o.temp), Volt.warmth(o.temp))])
+	if o.it > 1.0:
+		rows.append(_line("PUE", T.dec(o.pue, 2)))
+	if p != 0:
+		rows.append_array([_supply("Backup power, in racks", fx.ups, load), _supply("Core switches, in racks", fx.net, load)])
+	return rows
 
 static func _centre_facts(app: App, w: Dictionary, s: Dictionary) -> Array:
 	var id := int(s.id)
 	var here := Centre.crew(w, id).size()
-	var rows := [_line("Graphics cards", "%s / %s" % [T.num(Centre.placed(w).get(id, 0)), T.num(Centre.slots(s))]), Ui.rule(), Ui.soft("Supply and need, in ordinary racks", {}, 12)]
-	rows.append_array(_supplies(s.fx))
-	rows.append_array([Ui.rule(), _line("Under watch", T.pct(Centre.watch(w))), _line("Fewer failures", T.pct(Centre.steady(w, s)), Ui.GOOD), _line("Price of energy", T.pct(Centre.energy(s.fx) * C.REGIONS[s.region].energy))])
+	var rows := [_line("Graphics cards", "%s / %s" % [T.num(Centre.placed(w).get(id, 0)), T.num(Centre.slots(s))]), Ui.rule(), Ui.soft("What there is, and what is needed", {}, 12)]
+	rows.append_array(_supplies(w, s.fx, id))
+	rows.append_array([Ui.rule(), _line("Under watch", T.pct(Centre.watch(w))), _line("Fewer failures", T.pct(Centre.steady(w, s)), Ui.GOOD)])
 	if s.fx.tb > 0:
 		rows.append(_line("Storage", T.tb(s.fx.tb)))
 	rows.append(Ui.row([Ui.grow(Ui.text("Technicians: {a} of {b}", {"a": here, "b": Centre.wanted(s)}, 13, Ui.INK)),
@@ -133,7 +150,8 @@ static func _floors(app: App) -> Control:
 	var v: WorldView = app.world
 	var c := v.shown()
 	var floors := Campus.floors(c)
-	var name := Ui.text(floor_name(v.level, floors + (1 if v.builder.on else 0)), {}, 15, Ui.INK, Ui.bold)
+	var allowed: int = Build.FLOORS[mini(int(Game.w.co.stage), Build.FLOORS.size() - 1)] if v.builder.on else 0
+	var name := Ui.text(floor_name(v.level, floors + (1 if v.builder.on and floors < allowed else 0)), {}, 15, Ui.INK, Ui.bold)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var more := "Higher floors open at a later company stage." if v.builder.on and floors < Build.FLOORS[-1] else "There is nothing higher."
 	var rows := [Ui.row([
@@ -150,6 +168,7 @@ static func _bar(app: App, w: Dictionary) -> Control:
 	return _glass([Ui.row([
 		_press(app, "build", "Build", func(): app.start_building(), false, true),
 		_press(app, "wall", "Low walls", func(): v.building.low = not v.building.low; v.building.refresh(); app.redraw(), v.building.low),
+		_press(app, "heat", "Temperature", func(): v.heat = not v.heat; v.show_heat(); app.redraw(), v.heat) if Energy.place(w, v.place).halls else null,
 		_press(app, "view", "Whole building", func(): v.rig.look_at_land(v.shown(), false)),
 		Ui.text("W A S D or pull the ground to move, right button to turn, wheel to zoom", {}, 13, Ui.FAINT) if app.size.x >= 1300.0 else null].filter(func(x): return x != null), 8)])
 
@@ -192,11 +211,14 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 				rows.append(Ui.button("Hardware", func(): app.go("hardware"), "link"))
 			elif k.has("rest") or k.has("meet"):
 				rows.append(_line("Break rooms", T.pct(minf(1.0, Campus.effects(w).rest))) if k.has("rest") else _line("Meeting seats", str(int(w.campus.fx.meet))))
-			elif v.place != 0 and (k.has("load") or k.has("feeds") or k.has("cool") or k.has("ups") or k.has("net")):
-				rows.append(Ui.soft("Supply and need, in ordinary racks", {}, 12))
-				rows.append_array(_supplies(Centre.find(w, v.place).fx))
+			elif v.place != 0 and (k.has("load") or k.has("feeds") or k.has("ups") or k.has("net") or k.group == "cool"):
+				rows.append(Ui.soft("What there is, and what is needed", {}, 12))
+				rows.append_array(_supplies(w, Centre.find(w, v.place).fx, v.place))
 				if k.has("load"):
 					rows.append(_line("Graphics cards here", "%s / %s" % [T.num(Centre.placed(w).get(v.place, 0)), T.num(Centre.slots(Centre.find(w, v.place)))]))
+			elif k.group in ["energy", "cool"]:
+				rows.append_array(_today(w, i, k, v.place))
+				rows.append(Ui.button("Energy", func(): app.go("energy"), "link"))
 			elif k.has("watch"):
 				rows.append(_line("Machines watched", T.pct(Centre.watch(w))))
 				rows.append(_line("Buildings guarded", T.pct(Centre.guarded(w))))
@@ -221,10 +243,32 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 			var rows := [Ui.strong(Campus.label(v.shown(), r), {}, 16), Ui.soft(Build.ROOMS[r.kind].text, {}, 14), _line("Kind of room", T.t(Build.ROOMS[r.kind].name)), _line("Floor", floor_name(int(r.floor), 99)), _line("Floor space", "%d m²" % r.cells.size())]
 			if desks:
 				rows.append(_line("Workstations", "%d, %s" % [desks.size(), T.t("{n} taken", {"n": desks.filter(func(i): return int(i.user) != 0).size()})]))
+			for h in Energy.place(w, v.place).halls:
+				if int(h.id) == id:
+					rows.append_array([_line("Temperature", T.degrees(h.temp), Volt.warmth(h.temp)), _line("Heat", "%s kW" % T.kw(h.heat)), _line("Cooling", "%s kW" % T.kw(h.can)), _line("Speed of the cards", T.pct(h.work))])
+			if r.kind == "class":
+				rows.append(_line("Seats for courses", str(int(w.campus.fx.get("school", 0)))))
 			if r.kind in ["office", "exec", "lab"]:
 				rows.append(Ui.field("Team", Ui.pick(teams, r.team, func(d): Game.act(Campus.set_team(w, id, d), "The team moves in.")), "The team sits together here, which makes its work faster."))
 			return _glass(rows, 300.0)
 	return null
+
+## What a piece of the energy system gives today.
+static func _today(w: Dictionary, i: Dictionary, k: Dictionary, p: int) -> Array:
+	var region: String = w.co.region if p == 0 else Centre.find(w, p).region
+	var out := []
+	if k.has("kwp"):
+		out.append(_line("Gives today", "%s kWh" % T.dec(k.kwp * Energy.sun(region, int(w.day)) * 0.85 * Energy.effect_solar(w))))
+		out.append(_line("Sun today", T.t("{n} hours", {"n": T.dec(Energy.sun(region, int(w.day)))})))
+	if k.has("wind"):
+		out.append(_line("Gives now", "%s kW" % T.kw(k.wind * Energy.wind(region, int(w.day)))))
+	if k.has("kwh"):
+		out.append(_line("Stores", "%s kWh" % T.num(k.kwh)))
+	if k.has("air") or k.has("chilled") or k.has("liquid"):
+		out.append(_line("Takes away", "%s kW" % T.num(k.get("air", k.get("chilled", k.get("liquid", 0.0))))))
+	if k.has("cop"):
+		out.append(_line("Heat for each kW of electricity", "%s kW" % T.dec(k.cop)))
+	return out
 
 # ---------- building ----------
 
@@ -248,18 +292,18 @@ static func _tools(app: App, w: Dictionary) -> Control:
 				if not Campus.belongs(b.draft, Build.ROOMS[k]):
 					continue
 				var r: Dictionary = Build.ROOMS[k]
-				shelf.add_child(_card(app, r.name, T.t("{cost} a m²", {"cost": T.money(r.m2 * rate)}), r.text, func(): b.choose("room", k), b.option == k, int(r.stage) > stage, func(c, box): _paint_room(c, box, k)))
+				shelf.add_child(_card(app, r.name, T.t("{cost} a m²", {"cost": T.money(r.m2 * rate)}), r.text, func(): b.choose("room", k), b.option == k, _later(int(r.stage) > stage), func(c, box): _paint_room(c, box, k)))
 		"hole":
 			for k in Build.HOLES:
 				var h: Dictionary = Build.HOLES[k]
-				shelf.add_child(_card(app, h.name, T.money(h.price * rate), h.text, func(): b.choose("hole", k), b.option == k, false, func(c, box): _paint_hole(c, box, k)))
+				shelf.add_child(_card(app, h.name, T.money(h.price * rate), h.text, func(): b.choose("hole", k), b.option == k, "", func(c, box): _paint_hole(c, box, k)))
 		"item":
 			var here := Build.GROUPS.keys().filter(func(g): return g != "dc" if app.world.place == 0 else not g in ["work", "meet"])
 			var group: String = app.ui_state.get("shelf", "work")
 			if not group in here:
 				group = "work" if app.world.place == 0 else "dc"
 			var groups := GridContainer.new()
-			groups.columns = 2
+			groups.columns = 3
 			groups.add_theme_constant_override("h_separation", 5)
 			groups.add_theme_constant_override("v_separation", 8)
 			for g in here:
@@ -273,20 +317,20 @@ static func _tools(app: App, w: Dictionary) -> Control:
 			shelf.add_child(groups)
 			for k in Build.ITEMS:
 				var i: Dictionary = Build.ITEMS[k]
-				if i.group == group and not i.get("fixed", false) and Campus.belongs(b.draft, i):
-					shelf.add_child(_card(app, i.name, T.money(i.price), i.text, func(): b.choose("item", k), b.option == k, int(i.get("stage", 0)) > stage, func(c, box): _paint_item(c, box, k)))
+				if i.group == group and not i.get("fixed", false) and Campus.belongs(b.draft, i) and _on_shelf(i):
+					shelf.add_child(_card(app, i.name, T.money(i.price), i.text, func(): b.choose("item", k), b.option == k, Campus.offered(w, i), func(c, box): _paint_item(c, box, k)))
 			app.thumbs.ask(Build.ITEMS.keys())
 		"print":
 			for k in Build.BLUEPRINTS:
 				var p: Dictionary = Build.BLUEPRINTS[k]
-				if not Campus.belongs(b.draft, p) or not Campus.belongs(b.draft, Build.ROOMS[p.kind]):
+				if not Campus.belongs(b.draft, p) or not Campus.belongs(b.draft, Build.ROOMS[p.kind]) or not _on_shelf(p):
 					continue
-				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "A finished room with everything in it.", func(): b.choose("print", k), b.option == k, int(p.stage) > stage, func(c, box): _paint_print(c, box, p)))
+				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "A finished room with everything in it.", func(): b.choose("print", k), b.option == k, Campus.offered(w, p), func(c, box): _paint_print(c, box, p)))
 			for n in b.draft.blueprints.size():
 				var p: Dictionary = b.draft.blueprints[n]
 				if not Campus.belongs(b.draft, p):
 					continue
-				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "Your own blueprint.", func(): b.choose("print", str(n)), b.option == str(n), int(p.stage) > stage, func(c, box): _paint_print(c, box, p)))
+				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "Your own blueprint.", func(): b.choose("print", str(n)), b.option == str(n), Campus.offered(w, p), func(c, box): _paint_print(c, box, p)))
 		_:
 			shelf.add_child(Ui.para({"select": "Click on furniture or a room to choose it. Drag furniture to move it, R turns it, Delete removes it.", "wall": "Drag along the grid to draw a wall through a room. A wall from side to side makes two rooms.", "erase": "Click on furniture, a door, a window or an inner wall to remove it. Taking a wall away joins two rooms."}[b.tool], {}, 14, Ui.SOFT))
 			shelf.custom_minimum_size.y = 40
@@ -297,11 +341,20 @@ static func _tools(app: App, w: Dictionary) -> Control:
 	roll.add_child(shelf)
 	return _glass([tabs, roll], 0.0, 9)
 
-static func _card(app: App, name: String, price: String, text: String, action: Callable, on: bool, locked: bool, paint: Callable) -> Button:
+## Old things are gone from the shop, and nobody has heard yet of what comes in many years.
+static func _on_shelf(x: Dictionary) -> bool:
+	return Era.year < x.get("until", 1e9) and Era.year > x.get("year", 0.0) - 8.0
+
+static func _later(yes: bool) -> String:
+	return "That opens at a later company stage." if yes else ""
+
+## why: what keeps the company from buying it, or nothing
+static func _card(app: App, name: String, price: String, text: String, action: Callable, on: bool, why: String, paint: Callable) -> Button:
+	var locked := why != ""
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(126, 132)
 	b.set_meta("name", name)
-	b.tooltip_text = T.t(text) if not locked else T.t("That opens at a later company stage.")
+	b.tooltip_text = T.t(text) if not locked else T.t(why)
 	b.disabled = locked
 	b.pressed.connect(action)
 	for k in ["normal", "hover", "pressed", "disabled"]:
@@ -384,7 +437,7 @@ static func _bill(app: App, w: Dictionary) -> Control:
 		rows.append_array(pick)
 		rows.append(Ui.rule())
 	if app.world.level == Campus.floors(b.draft):
-		rows.append(Ui.soft("Nothing stands here yet. Draw a room over the rooms below; the first one gets stairs.", {}, 13))
+		rows.append(Ui.soft("Nothing stands here yet. Draw a room over the rooms below; the first one gets stairs.", {}, 13) if app.world.level < int(Build.FLOORS[mini(int(w.co.stage), Build.FLOORS.size() - 1)]) else Ui.soft("This is the roof: the place for solar panels.", {}, 13))
 	elif b.bill.lines.is_empty():
 		rows.append(Ui.soft("Nothing is changed yet. You pay when you order the work, and not before.", {}, 13))
 	var after := Campus.measure(b.draft) if b.dirty() and b.draft.items.size() < 400 else {}
@@ -392,10 +445,15 @@ static func _bill(app: App, w: Dictionary) -> Control:
 		var now: Dictionary = Centre.find(w, app.world.place).fx
 		var then := after if after else (Campus.measure(b.draft) if b.dirty() else now)
 		rows.append(_line("Room for graphics cards", "%s → %s" % [T.num(Centre.powered(now) * Build.RACK_CARDS), T.num(Centre.powered(then) * Build.RACK_CARDS)] if b.dirty() else T.num(Centre.powered(now) * Build.RACK_CARDS)))
-		rows.append_array(_supplies(then))
+		rows.append(Ui.soft("With every place taken by the strongest cards you can buy", {}, 12))
+		rows.append_array(_supplies(w, then, app.world.place, true))
+		rows.append_array(_plants(now, then))
 	elif after:
 		rows.append(_line("Workstations", "%d → %d" % [int(w.infra.desks), after.desks + int(b.draft.away.desks)]))
 		rows.append(_line("Comfort at the desks", "%s → %s" % [T.dec(w.campus.fx.comfort, 0), T.dec(after.comfort, 0)]))
+		if after.halls:
+			rows.append_array(_supplies(w, after, 0))
+		rows.append_array(_plants(w.campus.fx, after))
 	if b.bill.lines:
 		rows.append(Ui.rule())
 	for l in b.bill.lines:
@@ -416,6 +474,16 @@ static func _bill(app: App, w: Dictionary) -> Control:
 	list.minimum_size_changed.connect(fit)
 	list.resized.connect(fit)
 	return _glass(top + [roll], 322.0, 8)
+
+## Power stations and batteries of a plan, where it has any.
+static func _plants(now: Dictionary, then: Dictionary) -> Array:
+	var out := []
+	for x in [["kwp", "Solar panels", "kW"], ["wind", "Wind turbines", "kW"], ["steady", "Reactor", "kW"], ["kwh", "Batteries", "kWh"]]:
+		var a: float = now.get(x[0], 0.0)
+		var b: float = then.get(x[0], 0.0)
+		if a > 0.0 or b > 0.0:
+			out.append(_line(x[1], "%s %s" % [T.kw(b), x[2]] if a == b else "%s → %s %s" % [T.kw(a), T.kw(b), x[2]]))
+	return out
 
 ## What can be done with the furniture or room chosen in building mode.
 static func _picked(app: App, w: Dictionary) -> Array:
