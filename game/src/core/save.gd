@@ -172,8 +172,18 @@ static func _remove(file: String) -> void:
 
 ## "" when the file is a whole, readable save.
 static func _check(file: String) -> String:
-	var got := _read(file)
-	return got.error
+	return _sure(file).error
+
+## A good file can be read wrongly once, by a busy disk or an unsteady
+## processor: only a file that fails every time counts as damaged.
+static func _sure(file: String) -> Dictionary:
+	var got := {}
+	for i in 4:
+		got = _read(file)
+		if got.error == "" or got.error == "missing":
+			break
+		OS.delay_msec(40 * (i + 1))
+	return got
 
 static func _read(file: String) -> Dictionary:
 	var f := FileAccess.open(file, FileAccess.READ)
@@ -229,11 +239,11 @@ static func _rows(db: SQLite, table: String) -> Array:
 
 ## {w, error, restored}: restored names the backup that was used instead of a damaged save.
 static func read(slot: String) -> Dictionary:
-	var got := _read(path_of(slot))
+	var got := _sure(path_of(slot))
 	if got.error == "":
 		return {"w": World.migrate(got.w), "error": "", "restored": ""}
 	for b in backups(slot):
-		var old := _read(b)
+		var old := _sure(b)
 		if old.error == "":
 			if FileAccess.file_exists(path_of(slot)):
 				DirAccess.rename_absolute(ProjectSettings.globalize_path(path_of(slot)), ProjectSettings.globalize_path(path_of(slot) + ".damaged"))
@@ -279,7 +289,7 @@ static func backups(slot: String) -> Array:
 	return out
 
 static func restore(slot: String, backup: String) -> String:
-	var got := _read(backup)
+	var got := _sure(backup)
 	if got.error != "":
 		return "That backup is damaged."
 	return write(slot, World.migrate(got.w), "restored")
