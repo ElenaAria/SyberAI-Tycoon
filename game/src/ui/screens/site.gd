@@ -71,8 +71,16 @@ static func _press(app: App, icon: String, text: String, action: Callable, on :=
 static func _facts(app: App, w: Dictionary) -> Control:
 	var clock := "%02d:%02d" % [int(app.world.hour), int(fmod(app.world.hour, 1.0) * 6.0) * 10]
 	var rows := [Ui.row([Ui.grow(_places(app, w)), Ui.text(clock, {}, 14, Ui.SOFT)])]
+	rows.append(_sky(w, app.world.place))
 	rows.append_array(_office_facts(app, w) if app.world.place == 0 else _centre_facts(app, w, Centre.find(w, app.world.place)))
 	return _glass(rows, 250.0, 5)
+
+const SKY := {"clear": "Sunny", "cloud": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow", "sand": "Sandstorm", "heat": "Heat wave", "calm": "Under the ground"}
+
+static func _sky(w: Dictionary, p: int) -> Control:
+	var r: String = w.co.region if p == 0 else Energy.clime(Centre.find(w, p))
+	var kind := Energy.weather(r, int(w.day))
+	return _line("Weather" if kind != "calm" else "Surroundings", "%s, %s" % [T.t(SKY[kind] if r != "deep" else "Under the sea"), T.degrees(Energy.outside(r, int(w.day)))], Ui.AMBER if kind in ["storm", "heat", "sand"] else Ui.INK)
 
 ## The name of the building, or a list of all of them once the company has several.
 static func _places(app: App, w: Dictionary) -> Control:
@@ -186,6 +194,7 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 			return _glass([Ui.row([Ui.face(int(e.look), 44.0, Color(Crowd.SHIRTS.get(e.dept, "7a8088"))), Ui.col([Ui.strong(e.name, {}, 16), Ui.soft(Staff.title(e), {}, 13)], 0)], 12),
 				Ui.row([Ui.chip(v.crowd.doing(id), Ui.SERIES[1])]), Ui.para(job[0], job[1], 14), Ui.rule(),
 				Ui.meter("Performance", T.dec(e.performance, 0), e.performance / 100.0, Ui.score_color(e.performance)), Ui.meter("Morale", T.dec(e.morale, 0), e.morale / 100.0, Ui.score_color(e.morale)), Ui.meter("Workload", T.pct(e.workload), e.workload / 1.5, Ui.SERIES[1]),
+				Ui.field("Task", Board.choose(w, e)) if e.role != "ceo" else Ui.gap(0),
 				_line("Floor", floor_name(v.crowd.floor_of(id), 99)),
 				_line("Comfort at the desk", T.dec(desk.get("comfort", 0.0), 0) if desk else T.t("no desk")) if v.place == 0 else _line("Works at", Centre.title(w, v.place)),
 				Ui.row([Ui.button("Employee page", func(): app.go("person", id)), Ui.button("Back to the office", func(): Game.act(Centre.post(w, id, 0))) if v.place != 0 else Ui.button("Choose a desk" if not picking else "Click on a desk", func(): app.ui_state["give_desk"] = 0 if picking else id; app.redraw(), "main" if picking else "")], 8)], 300.0)
@@ -195,6 +204,8 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 				return null
 			var k: Dictionary = Build.ITEMS[i.kind]
 			var rows := [Ui.strong(k.name, {}, 16), Ui.soft(k.text, {}, 14)]
+			if Ops.PIECES.has(i.kind):
+				rows.append_array(_machine(app, w, i, v.place))
 			if i.kind in ["desk", "boss"]:
 				var names := {0: "Nobody"}
 				for e in w.staff:
@@ -253,6 +264,23 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 			return _glass(rows, 300.0)
 	return null
 
+## Condition of a machine, who uses it, and its repair.
+static func _machine(app: App, w: Dictionary, i: Dictionary, p: int) -> Array:
+	var hp := Ops.condition(i)
+	var out := [Ui.meter("Condition", T.pct(hp / 100.0), hp / 100.0, Ui.score_color(hp))]
+	var owner: Dictionary = Cloud.map(w, p).get(int(i.id), {})
+	if owner:
+		out.append(_line("Rented by", owner.name))
+	var j := Ops.job_of(w, p, int(i.id))
+	if j:
+		out.append(Ui.para(Ops.WHAT[j.what], {}, 14, Ui.BAD))
+		var names := {0: "Whoever is free"}
+		for e in Ops.crew(w):
+			names[int(e.id)] = e.name
+		out.append(Ui.field("Who repairs it", Ui.pick(names, int(j.who) if names.has(int(j.who)) else 0, func(k): Game.act(Ops.send(w, int(j.id), k) if k != 0 else "", "On the way." if k != 0 else ""))))
+		out.append(Ui.button("Specialists ({cost})", func(): Game.act(Ops.experts(w, int(j.id)), "Repaired."), "", {"cost": T.money(Ops.expert_cost(w, j))}))
+	return out
+
 ## What a piece of the energy system gives today.
 static func _today(w: Dictionary, i: Dictionary, k: Dictionary, p: int) -> Array:
 	var region: String = w.co.region if p == 0 else Centre.find(w, p).region
@@ -302,31 +330,29 @@ static func _tools(app: App, w: Dictionary) -> Control:
 			var group: String = app.ui_state.get("shelf", "work")
 			if not group in here:
 				group = "work" if app.world.place == 0 else "dc"
-			var groups := GridContainer.new()
-			groups.columns = 3
-			groups.add_theme_constant_override("h_separation", 5)
-			groups.add_theme_constant_override("v_separation", 8)
+			var names := {}
 			for g in here:
-				var x := Ui.button(Build.GROUPS[g], func(): app.ui_state["shelf"] = g; app.redraw())
-				x.custom_minimum_size = Vector2(98, 40)
-				x.add_theme_font_size_override("font_size", 13)
-				for s in ["normal", "hover"]:
-					x.add_theme_stylebox_override(s, Ui.box(Color("33241a") if g == group else Ui.RAISED, 6, Ui.ACCENT if g == group else Ui.EDGE, Vector2(8, 1)))
-				groups.add_child(x)
-			groups.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			shelf.add_child(groups)
+				names[g] = Build.GROUPS[g]
+			shelf.add_child(_groups(names, group, func(g): app.ui_state["shelf"] = g; app.redraw()))
 			for k in Build.ITEMS:
 				var i: Dictionary = Build.ITEMS[k]
 				if i.group == group and not i.get("fixed", false) and Campus.belongs(b.draft, i) and _on_shelf(i):
 					shelf.add_child(_card(app, i.name, T.money(i.price), i.text, func(): b.choose("item", k), b.option == k, Campus.offered(w, i), func(c, box): _paint_item(c, box, k)))
 			app.thumbs.ask(Build.ITEMS.keys())
 		"print":
+			var set_: String = app.ui_state.get("prints", "wing")
+			var sets := Build.PRINT_SETS.duplicate()
+			if b.draft.blueprints:
+				sets["own"] = "Your own"
+			shelf.add_child(_groups(sets, set_, func(g): app.ui_state["prints"] = g; app.redraw()))
 			for k in Build.BLUEPRINTS:
 				var p: Dictionary = Build.BLUEPRINTS[k]
+				if p.set != set_:
+					continue
 				if not Campus.belongs(b.draft, p) or not Campus.belongs(b.draft, Build.ROOMS[p.kind]) or not _on_shelf(p):
 					continue
 				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "A finished room with everything in it.", func(): b.choose("print", k), b.option == k, Campus.offered(w, p), func(c, box): _paint_print(c, box, p)))
-			for n in b.draft.blueprints.size():
+			for n in (b.draft.blueprints.size() if set_ == "own" else 0):
 				var p: Dictionary = b.draft.blueprints[n]
 				if not Campus.belongs(b.draft, p):
 					continue
@@ -344,6 +370,22 @@ static func _tools(app: App, w: Dictionary) -> Control:
 ## Old things are gone from the shop, and nobody has heard yet of what comes in many years.
 static func _on_shelf(x: Dictionary) -> bool:
 	return Era.year < x.get("until", 1e9) and Era.year > x.get("year", 0.0) - 8.0
+
+## A few buttons that choose what lies on the shelf.
+static func _groups(list: Dictionary, now: String, take: Callable) -> Control:
+	var out := GridContainer.new()
+	out.columns = 3 if list.size() > 6 else (2 if list.size() > 3 else 1)
+	out.add_theme_constant_override("h_separation", 5)
+	out.add_theme_constant_override("v_separation", 8)
+	for g in list:
+		var x := Ui.button(list[g], func(): take.call(g))
+		x.custom_minimum_size = Vector2(98 if list.size() > 6 else 138, 40)
+		x.add_theme_font_size_override("font_size", 13)
+		for s in ["normal", "hover"]:
+			x.add_theme_stylebox_override(s, Ui.box(Color("33241a") if g == now else Ui.RAISED, 6, Ui.ACCENT if g == now else Ui.EDGE, Vector2(8, 1)))
+		out.add_child(x)
+	out.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return out
 
 static func _later(yes: bool) -> String:
 	return "That opens at a later company stage." if yes else ""
@@ -414,9 +456,14 @@ static func _paint_print(c: Control, box: Rect2, p: Dictionary) -> void:
 	var k: float = minf((box.size.x - 14.0) / p.size[0], (box.size.y - 14.0) / p.size[1])
 	var at := box.get_center() - Vector2(p.size[0], p.size[1]) * k / 2.0
 	c.draw_rect(Rect2(at, Vector2(p.size[0], p.size[1]) * k), Color("12304a"))
-	for i in p.items:
-		var s := Campus.size_of(i[0], int(i[3]))
-		c.draw_rect(Rect2(at + Vector2(i[1], i[2]) * k + Vector2.ONE, Vector2(s) * k - Vector2.ONE * 2.0), Color("7fb6e6"), false, 1.0)
+	for q in Campus.parts_of(p):
+		var from: Vector2 = at + Vector2(q.x, q.z) * k
+		if p.has("parts"):
+			c.draw_rect(Rect2(from, Vector2(q.size[0], q.size[1]) * k), Color("1d4a70"))
+			c.draw_rect(Rect2(from, Vector2(q.size[0], q.size[1]) * k), Color("9fd0ff"), false, 1.0)
+		for i in q.items:
+			var s := Campus.size_of(i[0], int(i[3]))
+			c.draw_rect(Rect2(from + Vector2(i[1], i[2]) * k + (Vector2.ZERO if p.has("parts") else Vector2.ONE), Vector2(s) * k - Vector2.ONE * (0.5 if p.has("parts") else 2.0)), Color("7fb6e6"), false, 1.0)
 	c.draw_rect(Rect2(at, Vector2(p.size[0], p.size[1]) * k), Color("9fd0ff"), false, 2.0)
 
 static func _bill(app: App, w: Dictionary) -> Control:

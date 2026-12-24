@@ -68,6 +68,7 @@ func open() -> void:
 	view.crowd.visible = false
 	view.choose("", 0)
 	view.show_heat()
+	view.show_alarms()
 	view.level = mini(view.level, Campus.floors(draft) - 1) # from the roof to the highest floor
 	view._apply_level()
 	_lay_grid()
@@ -450,9 +451,11 @@ func point(p: Vector2) -> void:
 		_plan.mesh = m.mesh({"film": Mats.film(GOOD if good else BAD)})
 
 func print_price(b: Dictionary) -> float:
-	var s: float = b.size[0] * b.size[1] * Build.ROOMS[b.kind].m2 * Game.w.cfg.costs
-	for i in b.items:
-		s += Build.ITEMS[i[0]].price
+	var s := 0.0
+	for p in Campus.parts_of(b):
+		s += p.size[0] * p.size[1] * Build.ROOMS[p.kind].m2 * Game.w.cfg.costs
+		for i in p.items:
+			s += Build.ITEMS[i[0]].price
 	return s
 
 func _edge_box(m: Mold, e: Vector4i, high: float) -> void:

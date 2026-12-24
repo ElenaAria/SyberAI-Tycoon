@@ -144,6 +144,22 @@ static func change_pricing(w: Dictionary, id: int, pricing: String) -> String:
 	p.pricing = pricing
 	return ""
 
+## Products that follow a family move to its new version when it suits their market better.
+static func follow(w: Dictionary, m: Dictionary) -> void:
+	for p in w.products:
+		if p.stage != "retired" and p.get("follow", false) and Rnd.model(w, int(p.model)).get("name", "") == m.name and Models.fit(m, p.segment) > fit_of(w, p):
+			if p.stage == "live" and int(w.co.stage) >= 1:
+				roll_out(w, int(p.id), int(m.id), "steps")
+			else:
+				change_model(w, int(p.id), int(m.id))
+
+static func set_follow(w: Dictionary, id: int, on: bool) -> String:
+	var p := find(w, id)
+	if p.is_empty() or p.stage == "retired":
+		return "That product is no longer sold."
+	p["follow"] = on
+	return ""
+
 ## Another model version under the same product; going back is the same action.
 static func change_model(w: Dictionary, id: int, model_id: int) -> String:
 	var p := find(w, id)
@@ -154,9 +170,11 @@ static func change_model(w: Dictionary, id: int, model_id: int) -> String:
 		return "A product needs a model that passed evaluation."
 	if int(p.model) == model_id:
 		return "The product already uses that model."
+	p.erase("roll")
 	var was: float = fit_of(w, p)
 	var old := int(p.model)
 	p.model = model_id
+	p["changed"] = w.day
 	p.models.append(model_id)
 	if p.stage == "live":
 		Hosting.ensure(w, model_id)
@@ -183,8 +201,125 @@ static func retire(w: Dictionary, id: int) -> String:
 	World.news(w, "products", "{product} was discontinued.", {"product": p.name})
 	return ""
 
+## Part of the revenue that goes into answering customers, payments, books and rules. It grows with the
+## company. What its own departments can do costs much less than what agencies do instead.
+static func service_share(w: Dictionary) -> float:
+	var x: float = mrr(w) / (C.EARLY * 8.0)
+	return 0.4 * x / (x + 4.0) * (1.0 - 0.7 * service_cover(w))
+
+const SERVICE := {"support": 0.45, "finance": 0.15, "legal": 0.15, "security": 0.15, "infra": 0.1}
+
+static func service_cover(w: Dictionary) -> float:
+	var s := 0.0
+	for d in SERVICE:
+		s += SERVICE[d] * clampf(Staff.eff(w, d), 0.0, 1.0) if w.depts[d].open else 0.0
+	return s
+
 static func fit_of(w: Dictionary, p: Dictionary) -> float:
-	return Models.fit(Rnd.model(w, int(p.model)), p.segment)
+	var now := Models.fit(Rnd.model(w, int(p.model)), p.segment)
+	if p.has("roll"):
+		now = lerpf(now, Models.fit(Rnd.model(w, int(p.roll.to)), p.segment), p.roll.part)
+	return now
+
+# ---------- new versions, step by step ----------
+
+const STEPS := [0.05, 0.25, 0.5, 1.0]
+const STEP_DAYS := 7
+const DUEL_DAYS := 30
+
+static func uses(p: Dictionary, model_id: int) -> bool:
+	return int(p.model) == model_id or p.has("roll") and int(p.roll.to) == model_id
+
+## Part of a product's customers that a model answers.
+static func part_on(p: Dictionary, model_id: int) -> float:
+	var part: float = p.roll.part if p.has("roll") else 0.0
+	return part if p.has("roll") and int(p.roll.to) == model_id else (1.0 - part if int(p.model) == model_id else 0.0)
+
+## how: "steps" gives the new model to 5%, 25%, 50% and then all customers, a week each, and goes back when a
+## fault shows. "duel" lets both answer half of the customers for a month and keeps the better one.
+static func roll_out(w: Dictionary, id: int, model_id: int, how: String) -> String:
+	var p := find(w, id)
+	var m := Rnd.model(w, model_id)
+	if p.is_empty() or p.stage != "live":
+		return "That product is no longer sold."
+	if m.is_empty() or m.retired:
+		return "A product needs a model that passed evaluation."
+	if int(p.model) == model_id:
+		return "The product already uses that model."
+	if p.has("roll"):
+		return "Finish the present change first."
+	if not how in ["steps", "duel"]:
+		return "Choose a different setting."
+	p["roll"] = {"to": model_id, "part": STEPS[0] if how == "steps" else 0.5, "how": how, "day": w.day, "since": w.day}
+	Hosting.ensure(w, model_id)
+	World.news(w, "products", "{product}: {part} of all customers now use {model}.", {"product": p.name, "part": T.pct(p.roll.part), "model": Models.full_name(m)})
+	return ""
+
+static func roll_on(w: Dictionary, id: int) -> String:
+	var p := find(w, id)
+	if not p.has("roll"):
+		return "Nothing is being changed."
+	var next := 1.0
+	for x in STEPS:
+		if x > p.roll.part + 0.001:
+			next = x
+			break
+	if next >= 1.0:
+		return change_model(w, id, int(p.roll.to))
+	p.roll.part = next
+	p.roll.since = w.day
+	return ""
+
+static func roll_back(w: Dictionary, id: int) -> String:
+	var p := find(w, id)
+	if not p.has("roll"):
+		return "Nothing is being changed."
+	var to := int(p.roll.to)
+	p.erase("roll")
+	Hosting.tidy(w, to)
+	return ""
+
+static func _rolls(w: Dictionary) -> void:
+	for p in live(w):
+		if p.has("roll"):
+			var m := Rnd.model(w, int(p.roll.to))
+			if m.is_empty() or m.retired:
+				roll_back(w, int(p.id))
+			elif p.roll.how == "duel" and int(w.day) - int(p.roll.day) >= DUEL_DAYS:
+				_judge(w, p, m)
+			elif p.roll.how == "steps" and int(w.day) - int(p.roll.since) >= STEP_DAYS:
+				roll_on(w, int(p.id))
+		_faults(w, p)
+
+static func _judge(w: Dictionary, p: Dictionary, m: Dictionary) -> void:
+	var old := Rnd.model(w, int(p.model))
+	var a: float = Models.fit(old, p.segment)
+	var b: float = Models.fit(m, p.segment) - (12.0 * m.get("fault", 0.0))
+	p.ux = minf(98.0, p.ux + 1.2) # half a million small decisions teach the team something
+	World.news(w, "products", "{product}: after a month {winner} is ahead with {a} against {b}.", {"product": p.name, "winner": Models.full_name(m if b > a else old), "a": T.dec(maxf(a, b), 0), "b": T.dec(minf(a, b), 0)})
+	if b > a:
+		change_model(w, int(p.id), int(m.id))
+	else:
+		roll_back(w, int(p.id))
+
+## Some models have a fault that no test found. Customers find it within some days.
+static func _faults(w: Dictionary, p: Dictionary) -> void:
+	for id in [int(p.model)] + ([int(p.roll.to)] if p.has("roll") else []):
+		var m := Rnd.model(w, id)
+		var bad: float = m.get("fault", 0.0)
+		if bad <= 0.0:
+			continue
+		var part := part_on(p, id)
+		if not m.get("known", false):
+			if R.chance(w, 0.16 if part > 0.0 else 0.0):
+				m["known"] = true
+				p.satisfaction = maxf(0.0, p.satisfaction - 16.0 * bad * part)
+				World.fame(w, -3.0 * bad * part)
+				World.news(w, "alert", "{model} has a fault: it {what}. {part} of the customers of {product} noticed.", {"model": Models.full_name(m), "what": "=" + Models.FAULTS[int(m.id) % Models.FAULTS.size()], "part": T.pct(part), "product": p.name})
+				if p.has("roll") and int(p.roll.to) == id and p.roll.how == "steps":
+					roll_back(w, int(p.id))
+		else:
+			p.satisfaction = maxf(0.0, p.satisfaction - 0.35 * bad * part)
 
 ## How well the model does what this market needs, with what research adds to such products.
 static func model_fit(w: Dictionary, p: Dictionary) -> float:
@@ -199,15 +334,14 @@ static func quality(w: Dictionary, p: Dictionary) -> float:
 	return 0.74 * model_fit(w, p) + 0.26 * (p.ux + Rnd.effect(w, "ux"))
 
 static func daily(w: Dictionary) -> void:
+	_rolls(w)
 	var hands: float = Staff.out(w, "software") + 0.6 * Staff.out(w, "product")
 	var building: Array = w.products.filter(func(p): return p.stage == "building")
-	var contracts: float = minf(0.6, 0.35 * Contracts.active(w).size()) if building else 0.85
-	if Contracts.active(w).is_empty():
-		contracts = 0.0
+	var contracts := Contracts.share(w)
 	Contracts.work(w, hands * contracts)
 	hands *= 1.0 - contracts
 	for p in building:
-		p.work_done += hands / building.size()
+		p.work_done += hands / building.size() + Tasks.extra(w, "product", int(p.id))
 		if p.work_done >= p.work:
 			p.stage = "live"
 			p.launched = w.day

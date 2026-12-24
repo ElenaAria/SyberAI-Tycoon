@@ -102,9 +102,15 @@ func _add(e: Dictionary) -> void:
 	n.set_instance_shader_parameter("shirt", Color(SHIRTS.get(e.dept, "7a8088")).lightened(r.randf() * 0.22).darkened(r.randf() * 0.18))
 	n.set_instance_shader_parameter("legs_color", Color(PANTS[r.randi() % PANTS.size()]))
 	n.scale = Vector3.ONE * r.randf_range(0.95, 1.05)
+	var ring := MeshInstance3D.new()
+	ring.mesh = _badge()
+	ring.position.y = 2.02
+	ring.visible = false
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(ring)
 	add_child(n)
 	people[int(e.id)] = {"id": int(e.id), "staff": e, "node": n, "at": _entry + Vector2(rng.randf_range(-3, 3), 0), "yaw": PI, "way": PackedVector2Array(), "step": 0, "goal": "", "pose": "stand", "left": 0.0, "seat": {}, "item": 0, "phase": rng.randf() * TAU, "pace": r.randf_range(1.2, 1.5), "drop": 0.0, "talk": 0, "side": r.randf_range(-0.16, 0.16),
-		"legs": Vector4.ZERO, "arms": Vector4.ZERO, "body": Vector4.ZERO, "from": r.randf_range(7.7, 9.0), "until": r.randf_range(17.2, 18.8), "drink": false, "here": false, "climb": {}}
+		"legs": Vector4.ZERO, "arms": Vector4.ZERO, "body": Vector4.ZERO, "from": r.randf_range(7.7, 9.0), "until": r.randf_range(17.2, 18.8), "drink": false, "here": false, "climb": {}, "ring": ring, "marked": -1}
 	n.visible = false
 
 # ---------- what somebody does next ----------
@@ -157,6 +163,27 @@ func _take(p: Dictionary, item: Dictionary, k: int, goal: String, time: float) -
 	return true
 
 const DUTY := {"console": ["watch", 40.0], "videowall": ["watch", 20.0], "workbench": ["mend", 30.0], "spares": ["mend", 8.0], "pod": ["servers", 14.0], "rack": ["servers", 14.0], "array": ["servers", 12.0], "chiller": ["plant", 14.0], "trafo": ["plant", 10.0], "generator": ["plant", 12.0]}
+
+## Somebody who was sent to repair a machine stands in front of it.
+func _to_job(p: Dictionary) -> bool:
+	for j in Ops.of(world).jobs:
+		if int(j.who) == int(p.id) and int(j.place) == place:
+			var i := Campus.item(Centre.plan(world, place), int(j.item))
+			if i.is_empty():
+				return false
+			var s := Campus.size_of(i.kind, int(i.rot))
+			var front: Vector2 = [Vector2(s.x / 2.0, s.y + 0.6), Vector2(-0.6, s.y / 2.0), Vector2(s.x / 2.0, -0.6), Vector2(s.x + 0.6, s.y / 2.0)][int(i.rot) % 4]
+			var at := Vector2(i.x, i.z) + front + Vector2(int(i.floor) * Paths.SHIFT, 0)
+			_leave_seat(p)
+			if p.at.distance_to(at) < 0.8:
+				p.goal = "mend"
+				p.pose = "stand"
+				p.left = 20.0
+				var d := Vector2(i.x + s.x / 2.0 + int(i.floor) * Paths.SHIFT, i.z + s.y / 2.0) - p.at as Vector2
+				p.yaw = atan2(d.x, d.y)
+				return true
+			return _go(p, at, "mend", 25.0)
+	return false
 
 func _to_desk(p: Dictionary) -> bool:
 	if place != 0: # a technician's work is everywhere in the building
@@ -223,6 +250,8 @@ func _next(p: Dictionary) -> void:
 		p.here = true
 		p.at = _entry + Vector2(rng.randf_range(-4, 4), 0)
 	var e: Dictionary = p.staff
+	if e.dept in ["infra", "software"] and _to_job(p):
+		return
 	var dice := rng.randf()
 	if p.goal == "work" or (place != 0 and p.goal in ["servers", "plant", "watch", "mend"]):
 		if hour > 12.0 and hour < 13.5 and dice < 0.6:
@@ -272,7 +301,7 @@ func _maybe_meet(delta: float) -> void:
 	for id in people:
 		var p: Dictionary = people[id]
 		if p.goal == "work" and p.way.is_empty():
-			teams.get_or_add(p.staff.dept, []).append(p)
+			teams.get_or_add(Tasks.key(p.staff.task.kind, int(p.staff.task.id)) if p.staff.has("task") else p.staff.dept, []).append(p)
 	var able := teams.keys().filter(func(d): return teams[d].size() >= 2)
 	var group := []
 	if able:
@@ -316,6 +345,7 @@ func step(delta: float, pace: float, eye: Vector3) -> void:
 	if delta <= 0.0:
 		return
 	_tick += 1
+	_look_at_tasks()
 	_maybe_meet(delta * pace)
 	var many := people.size() > 90
 	var k := 0
@@ -484,6 +514,67 @@ func _draw(p: Dictionary, delta: float, pace: float) -> void:
 		n.position = Vector3(p.at.x - f * Paths.SHIFT + off.x, 0.02 + p.drop + f * Building.STOREY, p.at.y + off.y)
 		n.visible = p.here and f <= level
 	n.rotation.y = lerp_angle(n.rotation.y, p.yaw, 1.0 - exp(-delta * 11.0))
+	if p.staff.has("task") != p.ring.visible or p.marked != _mark_day:
+		_ring(p)
+
+# ---------- the sign over somebody with a task ----------
+
+static var _sign: QuadMesh
+var _mark_day := -1
+var _parts := {} # task -> how much of it is done
+
+const SIGN := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
+instance uniform vec4 tint : source_color = vec4(1.0);
+instance uniform float part = 0.0;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float a = atan(p.x, -p.y) / 6.2831853;
+	a = a < 0.0 ? a + 1.0 : a;
+	float soft = fwidth(r) + 0.001;
+	float ring = smoothstep(0.98, 0.98 - soft, r) * smoothstep(0.64 - soft, 0.64, r);
+	float dot_ = smoothstep(0.42, 0.42 - soft, r);
+	vec3 dark = vec3(0.012, 0.022, 0.036);
+	vec3 c = mix(dark, a <= part ? tint.rgb : tint.rgb * 0.16, ring);
+	ALBEDO = mix(c, tint.rgb, dot_);
+	if (r > 0.99) { discard; }
+}
+"""
+
+static func _badge() -> QuadMesh:
+	if _sign == null:
+		var s := Shader.new()
+		s.code = SIGN
+		var m := ShaderMaterial.new()
+		m.shader = s
+		_sign = QuadMesh.new()
+		_sign.size = Vector2(0.42, 0.42)
+		_sign.material = m
+	return _sign
+
+func _ring(p: Dictionary) -> void:
+	p.marked = _mark_day
+	var on: bool = p.staff.has("task")
+	p.ring.visible = on
+	if on:
+		var t: Dictionary = p.staff.task
+		p.ring.set_instance_shader_parameter("tint", Color(Tasks.KINDS[t.kind].color))
+		p.ring.set_instance_shader_parameter("part", _parts.get(Tasks.key(t.kind, int(t.id)), 1.0))
+
+## How far each task is; asked once a day.
+func _look_at_tasks() -> void:
+	if _mark_day == int(world.get("day", 0)):
+		return
+	_mark_day = int(world.get("day", 0))
+	_parts = {}
+	if world.staff.any(func(e): return e.has("task")):
+		for j in Tasks.jobs(world):
+			_parts[Tasks.key(j.kind, j.id)] = j.part if j.part >= 0.0 else 1.0
 
 static func step_noise(t: float) -> float:
 	return clampf(sin(t * 0.83) + sin(t * 1.37) + 0.7, 0.0, 1.0)
@@ -524,6 +615,8 @@ static func job(w: Dictionary, e: Dictionary) -> Array:
 	var first := func(list: Array) -> Dictionary: return list[int(e.id) % list.size()] if list else {}
 	if not e.learning.is_empty():
 		return ["On a course: {skill}", {"skill": "=" + C.SKILLS[e.learning.skill]}]
+	if e.has("task"):
+		return ["Only for this now: {what}", {"what": "=" + Tasks.KINDS[e.task.kind].name}]
 	match e.dept:
 		"research":
 			return ["Researching: {topic}", {"topic": "=" + C.TOPICS[w.rnd.active].name}] if w.rnd.active != "" else ["Waiting for a research topic", {}]

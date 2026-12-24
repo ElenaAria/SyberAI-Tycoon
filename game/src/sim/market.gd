@@ -60,7 +60,7 @@ static func appeal(q: float, seg: String, rep: float, price: float) -> float:
 	return exp(clampf(u, -12.0, 9.0))
 
 static func rival_weight(w: Dictionary, r: Dictionary, seg: String) -> float:
-	return appeal(Rivals.fit(r, seg), seg, r.rep, worth(seg) * r.products[seg].price) * (0.4 + r.rep / 170.0) * r.get("push", 1.0)
+	return appeal(Rivals.fit(r, seg), seg, r.rep, worth(seg) * r.products[seg].price) * (0.4 + r.rep / 170.0) * r.get("push", 1.0) * (1.0 + 0.5 * Rivals.alarm(w))
 
 ## Part of the reachable world that can use a model in its own language.
 static func language_reach(w: Dictionary, m: Dictionary) -> float:
@@ -92,8 +92,6 @@ static func power(w: Dictionary) -> float:
 
 ## Customers don't like to depend on one supplier: past half of a market, the rest gets harder to win.
 static func choice(w: Dictionary, p: Dictionary) -> float:
-	if Era.start >= Era.LAST:
-		return 1.0
 	var m: Dictionary = w.market[p.segment]
 	return clampf(1.0 - (p.customers / maxf(1.0, m.accounts - m.unserved) - 0.45) * 1.5, 0.2, 1.0)
 
@@ -105,10 +103,10 @@ static func early(w: Dictionary) -> float:
 static func player_weight(w: Dictionary, p: Dictionary) -> float:
 	var sales: float = 1.0 + 0.6 * Staff.eff(w, "sales")
 	var kind: Dictionary = C.PRODUCT_KINDS[p.kind]
-	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * early(w) * choice(w, p)
+	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * early(w) * choice(w, p) * Promo.pull(w, p)
 
 static func awareness_goal(w: Dictionary) -> float:
-	var push: float = Staff.out(w, "marketing") * World.mod(w, "marketing") + w.co.reputation / 22.0 + Products.customers(w) / 60000.0
+	var push: float = Staff.out(w, "marketing") * World.mod(w, "marketing") + w.co.reputation / 22.0 + Products.customers(w) / 60000.0 + Promo.brand(w) / 25.0
 	return push / (push + 5.0)
 
 ## The segment as customers see it: [{name, share of choices, quality, price, player}]
@@ -183,7 +181,7 @@ static func daily(w: Dictionary) -> void:
 			var won: float = pool * o[1] / total
 			if o[2]:
 				# more interest than the team can handle: the rest gives up for now
-				var most: float = room / maxf(0.01, Products.pay_per_customer(w, o[0]))
+				var most: float = room * (0.5 + 0.5 * Promo.pull(w, o[0])) / maxf(0.01, Products.pay_per_customer(w, o[0]))
 				var kept: float = most * (1.0 - exp(-won / most))
 				m.unserved += won - kept
 				won = kept
@@ -214,10 +212,11 @@ static func _satisfaction(w: Dictionary, p: Dictionary, short: float, support: f
 			sum += c
 			n += 1
 	var usual: float = sum / n if n else C.SEGMENTS[p.segment].tech
+	usual = lerpf(usual, maxf(usual, best), minf(0.6, 0.6 * Rivals.alarm(w))) # whoever leads is measured against the best
 	var worth: float = clampf(-log(p.price / Products.usual_price(p)) * 14.0, -20.0, 12.0)
 	var d := Hosting.of_model(w, int(p.model))
 	var wait: float = clampf((420.0 - d.latency) / 90.0, -9.0, 3.0) if d and d.latency > 0.0 else 0.0
-	var mood: float = Ai.LIMITS[d.limit].mood if d else 0.0
+	var mood: float = Ai.LIMITS[d.limit].mood - (1.6 if d.get("cache", false) else 0.0) if d else 0.0
 	var privacy: float = -4.0 * (1.0 - Staff.eff(w, "legal")) if p.get("collect", false) else 0.0
 	var goal: float = 58.0 + (Products.quality(w, p) - usual) * 0.9 + support * 22.0 + worth - short * 60.0 + wait + mood + privacy
 	p.satisfaction = lerpf(p.satisfaction, clampf(goal, 2.0, 98.0), 0.035)

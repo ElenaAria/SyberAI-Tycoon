@@ -4,12 +4,15 @@ extends Control
 ## (or for a group of cards in a very large company), lit by what it does.
 
 const SHADES := {"k1": "7db4ee", "k2": "4f9df0", "k4": "338ced", "swift": "00a888", "condor": "e76624", "loom": "9887ef", "condor_xl": "ffa15c", "house": "d28e05",
-	"p1": "8a97a6", "p2": "a3b0bf", "g1": "5fae8c", "g4": "3f9a75", "t8": "2f8a90", "m8": "6cc0a4", "v2": "5aa7c7", "v8": "3b86b8", "condor_2": "f2884a", "condor_2xl": "ffc08f"}
+	"p1": "8a97a6", "p2": "a3b0bf", "g1": "5fae8c", "g4": "3f9a75", "t8": "2f8a90", "m8": "6cc0a4", "v2": "5aa7c7", "v8": "3b86b8", "condor_2": "f2884a", "condor_2xl": "ffc08f", "nomad": "57c4a5", "swift_5": "00c9a0", "loom_20": "b7a8ff", "albatross": "ffd9b8"}
 const HIGH := 132.0
 
 var cards := [] # [[kind, broken?], ...] for each block
 var each := 1
 var room := 0 # blocks the rooms and buildings have space for
+
+static func shade(kind: String) -> Color:
+	return Color(SHADES.get(kind, "e6c34a")) # chips of the company's own are golden
 
 static func show_world(w: Dictionary) -> RackView:
 	var v := RackView.new()
@@ -44,7 +47,7 @@ func _draw() -> void:
 			if n >= maxi(room, cards.size()):
 				break
 			if n < cards.size():
-				draw_rect(spot, Ui.BAD if cards[n][1] else Color(SHADES[cards[n][0]]))
+				draw_rect(spot, Ui.BAD if cards[n][1] else shade(cards[n][0]))
 			else:
 				draw_rect(spot, Color("16212e"))
 	if cards.is_empty():
@@ -55,7 +58,7 @@ static func legend(w: Dictionary) -> Control:
 	var any := false
 	for k in C.GPUS:
 		if int(w.infra.gpus.get(k, 0)) > 0:
-			out.add_child(_key(Color(SHADES[k]), T.t(C.GPUS[k].name)))
+			out.add_child(_key(shade(k), T.t(C.GPUS[k].name)))
 		any = any or Infra.broken(w, k) > 0
 	if any:
 		out.add_child(_key(Ui.BAD, T.t("Broken")))

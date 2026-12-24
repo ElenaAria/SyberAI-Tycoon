@@ -29,6 +29,7 @@ func _ready() -> void:
 	Game.settings.sounds = false
 	Game.settings.edge = false # the real mouse may lie anywhere
 	Game.settings["guided"] = false
+	Game.settings.pace = "quick"
 	Game.settings.scale = zoom
 	get_window().mode = Window.MODE_WINDOWED
 	get_window().size = win

@@ -241,3 +241,75 @@ static func _best_market(w: Dictionary) -> String:
 			most = p.customers * p.price
 			best = p.segment
 	return best
+
+## The same player with everything that came later: marketing, tasks, start-ups, tenants,
+## a network, chips and the stock exchange.
+static func modern(w: Dictionary) -> void:
+	var stage := int(w.co.stage)
+	var rate := Fin.run_rate(w)
+	var spare: float = w.fin.cash - rate.cost * (5.0 if stage < 2 else 3.0)
+	var c: Dictionary = Crisis.of(w).open
+	if c:
+		for k in [0, 1, 2]:
+			if Crisis.decide(w, k) == "":
+				break
+	var live := Products.live(w)
+	live.sort_custom(func(a, b): return a.customers * a.price > b.customers * b.price)
+	for p in live.slice(0, 1 + stage):
+		var noise := Promo.noise(w, p.segment)
+		if spare > noise * 6.0 and noise < Products.mrr(w) * 0.12 + 4000.0 and not Promo.of(w).ads.any(func(a): return a.segment == p.segment):
+			Promo.start_ad(w, "press" if p.segment in Promo.SERIOUS else "search", p.segment, noise, 4)
+	if live and Promo.of(w).show.is_empty():
+		for p in live:
+			if int(w.day) - int(p.get("shown", -999)) >= Promo.PAUSE:
+				var best := "office"
+				for v in Promo.VENUES:
+					if Promo.why_not(w, int(p.id), v) == "" and Promo.venue_cost(w, v) < spare * 0.05 and w.co.reputation > Promo.VENUES[v].need * 0.8:
+						best = v
+				var people: Array = w.staff.duplicate()
+				people.sort_custom(func(a, b): return Promo.speech(a) > Promo.speech(b))
+				if Promo.plan(w, int(p.id), best, "honest", int(people[0].id), 45) == "":
+					break
+	for j in Tasks.jobs(w):
+		if j.kind in ["model", "product", "show"] and Tasks.team(w, j.kind, j.id).size() < 3 and w.staff.size() > 8:
+			Tasks.send_best(w, j.kind, j.id, 1)
+	for s in Startups.of(w).list:
+		if s.bid.is_empty() and s.ask < spare * 0.12:
+			Startups.bid(w, int(s.id), s.ask)
+			break
+	if stage >= 3 and spare > 5e6:
+		var ready: Array = w.infra.sites.filter(func(x): return x.ready)
+		if ready and not Cloud.of(w).open:
+			Cloud.start(w, "Bot Cloud")
+		for o in Cloud.of(w).offers.duplicate():
+			for x in ready:
+				if Cloud.accept(w, int(o.id), int(x.id)) == "":
+					break
+		for r in w.infra.regions:
+			if Net.of(w).pops.get(r, 0) < 1:
+				Net.set_pop(w, r, 1)
+		Net.set_shield(w, 1)
+	if stage >= Chips.STAGE and spare > 6e7:
+		var o := Chips.of(w)
+		if o.project.is_empty() and (o.made.is_empty() or int(w.day) - int(o.made[-1].day) > 700):
+			var d := Chips.blank()
+			d.name = "Bot"
+			d.area = "large"
+			Chips.begin(w, d)
+		elif o.project:
+			match o.project.state:
+				"ready": Chips.tape_out(w)
+				"samples":
+					if int(o.project.tries) < 2: Chips.respin(w)
+					else: Chips.release(w)
+		for x in o.made:
+			Chips.set_sale(w, x.key, true)
+			if int(x.stock) < Chips.demand(w, x) * 2.0 and o.orders.is_empty():
+				Chips.order(w, x.key, clampi(int(Chips.demand(w, x) * 3.0), 10, maxi(10, int(spare * 0.1 / Chips.unit_cost(w, x)))))
+	if Stock.problem(w) == "":
+		Stock.prepare(w)
+	elif Stock.of(w).state == "open":
+		for ask in ["high", "fair", "low"]:
+			if Stock.interest(w, 0.12, ask) > 1.25:
+				Stock.list(w, 0.12, ask)
+				break

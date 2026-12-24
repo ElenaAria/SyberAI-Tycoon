@@ -369,7 +369,7 @@ static func budget_month(w: Dictionary) -> float:
 	var s := 0.0
 	for p in w.programs:
 		if p.stage == "building" and not p.get("paused", false) and p.get("budget_left", 0.0) > 0.0:
-			var hands: float = maxf(0.05, Staff.out(w, "ml") + 0.35 * Staff.out(w, "data"))
+			var hands: float = maxf(0.05, Staff.out(w, "ml") + 0.35 * Staff.out(w, "data") + Tasks.extra(w, "model", int(p.id)))
 			s += minf(p.budget_left, p.budget_left / maxf(1.0, (p.work - p.work_done) / hands) * 30.0)
 	return s
 
@@ -528,6 +528,7 @@ static func loss_now(p: Dictionary, part: float) -> float:
 	return end + (9.2 - end) * exp(-5.2 * part) + (1.0 - part) * 0.12
 
 static func daily(w: Dictionary) -> void:
+	_mending(w)
 	if w.programs.is_empty():
 		return
 	var building: Array = w.programs.filter(func(p): return p.stage == "building" and not p.paused)
@@ -539,7 +540,7 @@ static func daily(w: Dictionary) -> void:
 			if e.dept == "ml":
 				pay += e.salary
 	for p in building:
-		var step: float = hands / building.size()
+		var step: float = hands / building.size() + Tasks.extra(w, "model", int(p.id))
 		if p.budget_left > 0.0:
 			var spend: float = minf(p.budget_left, p.design.budget * step / p.work)
 			p.budget_left -= spend
@@ -643,6 +644,8 @@ static func _finish(w: Dictionary, p: Dictionary) -> void:
 		Progress.award(w, "v1")
 	if earlier.size() >= 4:
 		Progress.award(w, "family")
+	_hide_fault(w, m)
+	Products.follow(w, m)
 
 ## How cleanly a model was made, 0 to 100: data, settings and a full training run.
 static func _finish_quality(e: Dictionary, p: Dictionary) -> float:
@@ -714,6 +717,9 @@ static func test(w: Dictionary, id: int, kind := "independent") -> String:
 	w.benchmarks.append({"id": World.id(w), "model": id, "name": m.name, "version": m.version, "day": w.day, "kind": kind, "scores": scores, "average": _mean(scores)})
 	if w.benchmarks.size() > 300:
 		w.benchmarks.pop_front()
+	if kind == "independent" and m.get("fault", 0.0) > 0.0 and not m.get("known", false) and R.chance(w, 0.7):
+		m["known"] = true
+		World.news(w, "alert", "The laboratory found a fault in {model}: it {what}.", {"model": full_name(m), "what": "=" + FAULTS[int(m.id) % FAULTS.size()]})
 	if kind == "independent":
 		var first := []
 		for k in Ai.DIMS:
@@ -758,12 +764,68 @@ static func retire(w: Dictionary, id: int) -> String:
 	var m := Rnd.model(w, id)
 	if m.is_empty():
 		return "That model doesn't exist."
-	if w.products.any(func(p): return p.stage != "retired" and int(p.model) == id):
+	if w.products.any(func(p): return p.stage != "retired" and Products.uses(p, id)):
 		return "A product still uses this model."
 	if w.programs.any(func(p): return int(p.parent) == id):
 		return "A new version is being built on this model."
 	m.retired = true
 	Hosting.drop(w, id)
+	return ""
+
+const FAULTS := ["invents sources that don't exist", "forgets the question in long conversations", "answers politely and wrongly", "mixes up languages", "repeats itself without end", "gives away what others have asked"]
+
+## A model may leave the laboratory with a fault nobody has seen. Clean work and good tests make it rarer.
+static func _hide_fault(w: Dictionary, m: Dictionary) -> void:
+	if w.models.size() < 2 or int(w.co.stage) < 1:
+		return # the first one is forgiven
+	if R.chance(w, clampf(0.36 - m.fine * 0.0026 - 0.5 * Rnd.effect(w, "eval") * 0.2, 0.05, 0.34) * minf(1.2, w.cfg.events)):
+		m["fault"] = snappedf(R.between(w, 0.4, 1.0), 0.01)
+
+static func mend_days(w: Dictionary, m: Dictionary) -> int:
+	return maxi(3, ceili((6.0 + 14.0 * m.get("fault", 0.0)) / maxf(0.4, Staff.out(w, "ml"))))
+
+## The engineers look for the fault and train it out of the model.
+static func mend(w: Dictionary, id: int) -> String:
+	var m := Rnd.model(w, id)
+	if m.is_empty() or not m.get("known", false):
+		return "Nobody knows of a fault in that model."
+	if m.has("mended"):
+		return "The engineers are at it already."
+	if not Staff.covered(w, "ml"):
+		return "Hire a machine learning engineer first."
+	m["mended"] = int(w.day) + mend_days(w, m)
+	return ""
+
+static func _mending(w: Dictionary) -> void:
+	for m in w.models:
+		if m.has("mended") and int(w.day) >= int(m.mended):
+			for k in ["mended", "known", "fault"]:
+				m.erase(k)
+			World.news(w, "models", "The fault in {model} is repaired.", {"model": full_name(m)})
+
+## Versions that nobody needs any more: neither in use, nor being improved, nor the newest or best of their family.
+static func leftovers(w: Dictionary) -> Array:
+	var out := []
+	for name in families(w):
+		var list := family(w, name).filter(func(m): return not m.retired)
+		if list.size() < 3:
+			continue
+		var top: Dictionary = list[-1]
+		for m in list:
+			if m.capability > top.capability:
+				top = m
+		for m in list:
+			if int(m.id) == int(top.id) or int(m.id) == int(list[-1].id) or w.products.any(func(p): return p.stage != "retired" and Products.uses(p, int(m.id))) or w.programs.any(func(p): return int(p.parent) == int(m.id)):
+				continue
+			out.append(m)
+	return out
+
+static func retire_leftovers(w: Dictionary) -> String:
+	var list := leftovers(w)
+	if list.is_empty():
+		return "There are no old versions to put away."
+	for m in list:
+		retire(w, int(m.id))
 	return ""
 
 ## A model's name in the market follows what its customers feel and how it compares.

@@ -24,7 +24,7 @@ func _ready() -> void:
 		if DirAccess.dir_exists_absolute(dir):
 			for f in DirAccess.get_files_at(dir):
 				DirAccess.remove_absolute(dir + "/" + f)
-	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS:
+	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS + LateTests.PARTS + EstateTests.PARTS:
 		if part == "" or part == p:
 			var before := failed
 			if p in AiTests.PARTS:
@@ -33,6 +33,10 @@ func _ready() -> void:
 				Callable(CampusTests, p).call(self)
 			elif p in EnergyTests.PARTS:
 				Callable(EnergyTests, p).call(self)
+			elif p in LateTests.PARTS:
+				Callable(LateTests, p).call(self)
+			elif p in EstateTests.PARTS:
+				Callable(EstateTests, p).call(self)
 			else:
 				call("test_" + p)
 			print("%s  %s" % ["ok   " if failed == before else "FAILED", p])
@@ -117,7 +121,8 @@ func test_books() -> void:
 	ok(int(l.infra.gpus.k1) == 1 and World.validate(l) == "", "and the books still balance")
 	# an idle company closes
 	var idle := fresh()
-	days(idle, 1200)
+	until_over(idle)
+	print("        idle company: day %d" % int(idle.day))
 	ok(idle.co.over != "", "doing nothing ends the company")
 
 func test_market() -> void:
@@ -390,6 +395,13 @@ func test_damage() -> void:
 	bad.erase("market")
 	ok(World.validate(bad) != "", "missing parts are noticed")
 
+## A company nobody looks after: how long its money lasts depends on who leaves and what happens to it.
+func until_over(w: Dictionary) -> void:
+	for i in 1500:
+		if w.co.over != "":
+			return
+		World.tick(w)
+
 ## Every difficulty keeps its word: a beginner with one product and no other help lives on the first two.
 func test_levels() -> void:
 	var worst := {}
@@ -410,13 +422,15 @@ func test_levels() -> void:
 	# somebody saves a company that ran out of money
 	var w := fresh()
 	ok(Fin.rescue(w) != "", "a healthy company isn't saved")
-	days(w, 1200)
+	until_over(w)
+	print("        idle company: day %d" % int(w.day))
 	ok(w.co.over == Fin.BROKE and Fin.rescue_offer(w) > 0.0, "an idle company closes, and a fund offers help")
 	var part := Invest.founder(w)
 	var sum: float = Fin.rescue_offer(w) + w.fin.cash
 	ok(Fin.rescue(w) == "" and w.co.over == "" and absf(w.fin.cash - sum) < 1.0 and w.fin.cash >= 400000.0, "it goes on with %s" % T.money(w.fin.cash))
 	ok(absf(Invest.founder(w) - part * (1.0 - Fin.RESCUE_SHARE)) < 0.0001 and World.validate(w) == "", "for a part of the company, and the books agree: " + World.validate(w))
-	days(w, 1200)
+	until_over(w)
+	print("        idle company: day %d" % int(w.day))
 	ok(w.co.over == Fin.BROKE and Fin.rescue_offer(w) == 0.0, "but only once")
 	ok(World.set_difficulty(w, "relaxed") == "" and w.cfg.costs == C.DIFFICULTY.relaxed.costs and Fin.rescue_offer(w) > 0.0, "an easier level can be chosen later, and helps again")
 	ok(World.set_difficulty(w, "nonsense") != "", "only levels that exist")
@@ -520,22 +534,37 @@ func test_words() -> void:
 	# every text the simulation can show is translated
 	var texts := {}
 	for table in [C.DEPTS, C.ROLES, C.TOPICS, C.SIZES, C.DATA_PLANS, C.SEGMENTS, C.REGIONS, C.PRICING, C.PRODUCT_KINDS, C.STRATEGY, C.ACHIEVEMENTS, C.DIFFICULTY, Contracts.KINDS, Events.LIST, Auto.AREAS,
-		C.GPUS, Ai.SERVERS, Ai.NETS, Ai.SITES, Ai.DOMAINS, Ai.LICENCES, Ai.JOBS, Ai.ARCHS, Ai.CATEGORIES, Ai.METHODS, Ai.QUANTS, Ai.TIERS, Ai.SPEEDS, Ai.LIMITS, Ai.CAUSES, Ai.FIXES, Rnd.FUNDING, Build.ROOMS, Build.HOLES, Build.ITEMS, Build.BLUEPRINTS]:
+		Cloud.TRADES, Ops.PLANS, Net.LINKS, Chips.PARTS.focus, Chips.PARTS.area, Chips.PARTS.node, Chips.PARTS.clock, Chips.PARTS.memory, Tasks.KINDS, Stock.ASKS, Stock.OUTLOOK, Startups.KINDS, Promo.ADS, Promo.VENUES, Promo.CLAIMS, C.GPUS, Ai.SERVERS, Ai.NETS, Ai.SITES, Ai.DOMAINS, Ai.LICENCES, Ai.JOBS, Ai.ARCHS, Ai.CATEGORIES, Ai.METHODS, Ai.QUANTS, Ai.TIERS, Ai.SPEEDS, Ai.LIMITS, Ai.CAUSES, Ai.FIXES, Rnd.FUNDING, Build.ROOMS, Build.HOLES, Build.ITEMS, Build.BLUEPRINTS]:
 		for k in table:
 			for f in ["name", "text", "does", "who", "field", "opens"]:
 				if table[k].has(f):
 					texts[table[k][f]] = true
-	for list in [C.OFFICES, C.STAGES, C.ROUNDS, C.INVESTORS, C.RIVALS, Auto.LEVELS]:
+	for list in [C.OFFICES, C.STAGES, C.ROUNDS, C.INVESTORS, C.RIVALS, C.GIANTS, Auto.LEVELS]:
 		for x in list:
 			for f in ["text", "about", "kind"]:
 				if x.has(f):
 					texts[x[f]] = true
+	for x in Net.POPS + Net.SHIELDS:
+		for f in ["name", "text"]:
+			if x.has(f):
+				texts[x[f]] = true
+	for x in Cloud.LEVELS + Models.FAULTS:
+		texts[x] = true
+	for d in Crisis.LIST.values():
+		texts[d.name] = true
+		texts[d.text] = true
+		for o in d.options:
+			texts[o.name] = true
+			texts[o.text] = true
+			if o.has("later"):
+				texts[o.later[2]] = true
+				texts[o.later[4]] = true
 	for list in [C.OFFICES, C.STAGES, C.ROUNDS, Auto.LEVELS]:
 		for x in list:
 			texts[x.name] = true
 			for u in x.get("unlocks", []):
 				texts[u] = true
-	for table in [C.SKILLS, C.METRICS, Fin.INCOME, Fin.COSTS, Fin.CAPITAL, Staff.GOALS, Rivals.BOARDS, Ai.LANGS, Ai.DIMS, Ai.MADE, Data.SCORES, Models.CLUSTER_LABELS, Models.ADVICE, Studio.STATES, Build.GROUPS, Crowd.DOING]:
+	for table in [C.SKILLS, C.METRICS, Fin.INCOME, Fin.COSTS, Fin.CAPITAL, Staff.GOALS, Rivals.BOARDS, Ai.LANGS, Ai.DIMS, Ai.MADE, Data.SCORES, Models.CLUSTER_LABELS, Models.ADVICE, Studio.STATES, Build.GROUPS, Crowd.DOING, Ops.WHAT, Site.SKY]:
 		for k in table:
 			texts[table[k]] = true
 	for x in Site.TOOLS:
@@ -588,6 +617,13 @@ func test_words() -> void:
 						var x: String = m.get_string(1).c_unescape()
 						if letters.search(x) and (x.contains(" ") or x.contains("{")) and not x.contains("%s") and not x in ["Northlight AI", "Kestane Desk", "%d ms"]:
 							texts[x] = true
+	# and so is a single word that begins with a capital
+	var word := RegEx.create_from_string("\"([A-Z][a-z]{1,}[.]?)\"")
+	for f in DirAccess.get_files_at("res://src/ui/screens"):
+		if f.ends_with(".gd"):
+			for m in word.search_all(FileAccess.get_file_as_string("res://src/ui/screens/" + f)):
+				if m.get_string(1) != "Kestane":
+					texts[m.get_string(1)] = true
 	# labels at the start of a list: figures, table heads, chart names
 	var label := RegEx.create_from_string("\\[\"([A-Z][a-z][^\"]*)\",|\"name\": \"([A-Z][a-z][^\"]*)\"")
 	for dir in ["res://src/ui", "res://src/ui/screens"]:

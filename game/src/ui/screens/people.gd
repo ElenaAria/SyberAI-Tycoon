@@ -10,14 +10,15 @@ static func departments(app: App, w: Dictionary) -> Control:
 			closed.append(T.t("{dept}: opens at the stage {stage}", {"dept": "=" + C.DEPTS[id].name, "stage": "=" + C.STAGES[int(C.DEPTS[id].stage)].name}))
 			continue
 		var boss := Staff.find(w, int(d.manager))
-		rows.append([Ui.button(C.DEPTS[id].name, func(): app.go("dept", id), "link"), boss.get("name", T.t("no manager")), str(int(d.count)),
+		var does := Staff.effect(w, id)
+		rows.append([Ui.col([Ui.button(C.DEPTS[id].name, func(): app.go("dept", id), "link"), Ui.para(does[0], does[1], 13, Ui.AMBER if str(does[0]).begins_with("Waiting") or str(does[0]).begins_with("Nobody") else Ui.SOFT)], 0), boss.get("name", T.t("no manager")), str(int(d.count)),
 			Ui.bar(d.eff, Ui.score_color(d.eff * 160.0)), T.pct(d.workload), T.money(d.budget), T.money(d.spent)])
 	var total: float = 0.0
 	for d in w.depts.values():
 		if d.open:
 			total += Staff.funded(w, d.id)
 	var page := Ui.col([Screens.head("Departments", "Strength shows how well a department covers what a company of your size needs."),
-		Ui.panel([Ui.table([["Department", 2.6], ["Manager", 1.6], ["People", 0.7, true], ["Strength", 1.1], ["Workload", 0.8, true], ["Monthly budget", 1.2, true], ["Spent this month", 1.2, true]], rows),
+		Ui.panel([Ui.table([["Department, and what it does for you today", 3.4], ["Manager", 1.3], ["People", 0.7, true], ["Strength", 1.1], ["Workload", 0.8, true], ["Monthly budget", 1.2, true], ["Spent this month", 1.2, true]], rows),
 			Ui.rule(), Ui.row([Ui.grow(Ui.soft("All budgets together: {n} a month", {"n": T.money(total)})), Ui.button("Fund every team fully", func():
 				for d in w.depts.values():
 					if d.open:
@@ -50,6 +51,7 @@ static func department(app: App, w: Dictionary, id: String) -> Control:
 	goal.append(Ui.soft("Reached {a}, missed {b}", {"a": int(d.goals_met), "b": int(d.goals_missed)}))
 	return Ui.col([Screens.head(info.name, info.does, [Ui.button("All departments", func(): app.go("depts")), Ui.button("Hire", func(): app.ui_state.hire = {"dept": id}; app.go("hiring"), "main")]),
 		Ui.figures([["Strength", T.pct(d.eff), ""], ["Productivity", T.pct(d.productivity), ""], ["Performance", T.dec(d.performance, 0), T.t("of 100")], ["Workload", T.pct(d.workload), ""], ["Spent this month", T.money(d.spent), T.t("last month {n}", {"n": T.money(d.last_spent)})]]),
+		Ui.section("What this team does for you today", [Ui.para(Staff.effect(w, id)[0], Staff.effect(w, id)[1], 16), Ui.soft("Strength compares the team's work with what a company of your size needs. At 50% it does just that; every further person adds a little less. Skills, morale and a full budget count as well.", {}, 13)]),
 		Screens.two(Ui.section("Management", manage), Ui.col([Ui.section("Objective", goal), Ui.section("Training room", _courses(app, w, id))], 16)),
 		Ui.section("Team", [staff_table(app, w, team)])], 16)
 
@@ -86,7 +88,7 @@ static func staff_table(app: App, w: Dictionary, list: Array) -> Control:
 static func _staff_rows(app: App, w: Dictionary, list: Array) -> Control:
 	return Ui.table([["", 0.35], ["Name", 1.6], ["Position", 2.2], ["Skill", 0.6, true], ["Performance", 0.9, true], ["Morale", 0.9], ["Salary", 0.9, true], ["Now", 1.3]], list.map(func(e): return [
 		Ui.face(int(e.look), 30.0, Color(Crowd.SHIRTS.get(e.dept, "7a8088"))), Ui.button(e.name, func(): app.go("person", int(e.id)), "link"), Staff.title(e), str(roundi(Staff.main_skill(e))), str(roundi(e.performance)), Ui.bar(e.morale / 100.0, Ui.score_color(e.morale)), T.money(e.salary),
-		T.t("on a course, {n} days", {"n": int(e.learning.days)}) if not e.learning.is_empty() else (T.t("settling in") if int(w.day) - int(e.hired) < 90 and int(e.hired) > 0 else T.t("at work"))]), "Nobody works here yet.")
+		T.t("on a course, {n} days", {"n": int(e.learning.days)}) if not e.learning.is_empty() else T.t(Tasks.KINDS[e.task.kind].name) if e.has("task") else (T.t("settling in") if int(w.day) - int(e.hired) < 90 and int(e.hired) > 0 else T.t("at work"))]), "Nobody works here yet.")
 
 static func employees(app: App, w: Dictionary) -> Control:
 	var depts := {"": "Every department"}
@@ -124,12 +126,15 @@ static func person(app: App, w: Dictionary, id: int) -> Control:
 		Ui.field("Monthly salary", Ui.number(e.salary, 1000, 400000, 100, func(v): Game.act(Staff.set_salary(w, id, v))), T.t("People with this skill usually earn {n}.", {"n": T.money(Staff.fair_of(e))})),
 		Ui.field("Course", Ui.row([Ui.pick(C.SKILLS, f.skill, func(k): f.skill = k), Ui.button("Send ({cost})", func(): Game.act(Staff.train(w, id, f.skill), "The course starts today."), "", {"cost": T.money(Staff.course_cost(w, e))})])),
 	]
+	if e.has("offer"):
+		acts.push_front(Ui.row([Ui.grow(Ui.para("{rival} offers {pay} a month. {name} decides on {date}.", {"rival": Rivals.info(e.offer.rival).get("name", ""), "pay": T.money(e.offer.pay), "name": e.name, "date": T.day(int(e.offer.until))}, 14, Ui.AMBER)), Ui.button("Match the offer", func(): Game.act(Staff.set_salary(w, id, e.offer.pay), "The offer is matched."), "main")], 10))
 	if e.dept == "infra" and not Centre.open(w).is_empty():
 		var places := {}
 		for p in [0] + Centre.open(w).map(func(x): return int(x.id)):
 			places[p] = Centre.title(w, p)
 		acts.append(Ui.field("Works at", Ui.pick(places, Centre.posted(w, e), func(p): Game.act(Centre.post(w, id, p))), "Technicians on the spot keep a data centre steadier and repair cards sooner."))
 	if not ceo:
+		acts.append(Ui.field("Task", Board.choose(w, e), "With a task of their own they do only that, and do it better."))
 		var depts := {"": "Choose a department"}
 		for d in C.DEPTS:
 			if w.depts[d].open and d != e.dept and d != "executive":
@@ -154,7 +159,7 @@ static func person(app: App, w: Dictionary, id: int) -> Control:
 		Ui.figures([["Performance", T.dec(e.performance, 0), T.t("of 100")], ["Productivity", T.pct(e.productivity), ""], ["Morale", T.dec(e.morale, 0), T.t(e.mood.capitalize())], ["Satisfaction", T.dec(e.satisfaction, 0), T.t("of 100")], ["Trust", T.dec(e.trust, 0), T.t("of 100")], ["Reputation", T.dec(e.reputation, 0), T.t("of 100")]]),
 		Screens.two(Ui.section("Skills", skills), Ui.section("Decisions", acts)),
 		Screens.two(Ui.section("Profile", [
-			Ui.table([["", 1.2], ["", 2.0]], [[T.t("Department"), T.t(C.DEPTS[e.dept].name)], [T.t("Manager"), boss.get("name", T.t("nobody"))], [T.t("Experience"), T.t("{n} years", {"n": T.dec(e.years)})], [T.t("Knows this market"), T.t(C.SEGMENTS[e.spec].name)], [T.t("Joined"), T.day(int(e.hired))]])]),
+			Ui.table([["", 1.2], ["", 2.0]], [[T.t("Department"), T.t(C.DEPTS[e.dept].name)], [T.t("Manager"), boss.get("name", T.t("nobody"))], [T.t("Experience"), T.t("{n} years", {"n": T.dec(e.years)})], [T.t("Knows this market"), T.t(C.SEGMENTS[e.spec].name)], [T.t("Friends"), ", ".join(e.get("friends", []).map(func(f): return Staff.find(w, int(f)).get("name", ""))) if e.get("friends", []) else T.t("nobody yet")], [T.t("Joined"), T.day(int(e.hired))]])]),
 			Ui.section("Career", log if log else [Ui.soft("Nothing here yet.")]))], 16)
 
 static func hiring(app: App, w: Dictionary) -> Control:

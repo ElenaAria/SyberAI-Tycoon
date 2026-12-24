@@ -12,10 +12,7 @@ static func hosting(app: App, w: Dictionary) -> Control:
 		requests += d.requests
 		wait += d.latency * d.requests
 	var open: Array = w.outages.filter(func(o): return o.state == "open")
-	var free := {}
-	for m in w.models:
-		if not m.retired and Hosting.of_model(w, int(m.id)).is_empty():
-			free[int(m.id)] = "%s (%s)" % [Models.full_name(m), T.dec(m.capability, 0)]
+	var free: Array = Chooser.usable(w).filter(func(m): return Hosting.of_model(w, int(m.id)).is_empty())
 	var head := []
 	if free:
 		head.append(Ui.button("Deploy a model", func(): deploy(app, w, free), "main"))
@@ -76,13 +73,14 @@ static func _service(w: Dictionary, d: Dictionary) -> Control:
 		Ui.row([Ui.col([Ui.title(d.name), Ui.soft("Used by: {list}", {"list": ", ".join(users.map(func(p): return p.name)) if users else "–"})], 0), state, Ui.disabled(Ui.button("Stop the service", func(): Game.act(Hosting.stop(w, id), "The service has stopped.")), "A product still uses this model." if w.products.any(func(p): return p.stage != "retired" and int(p.model) == int(d.model)) else "")]),
 		Ui.figures([["Requests a day", T.short(d.requests), T.t("{n} tokens", {"n": T.short(d.tokens)})], ["Answer time", "%d ms" % roundi(d.latency) if d.latency > 0.0 else "–", ""], ["Load", T.pct(d.load), T.t("{a} of {b} units", {"a": T.dec(d.need, 1), "b": T.dec(d.got, 1)}), Ui.INK if d.load <= 1.0 else Ui.BAD], ["Uptime last month", T.pct(h[0].uptime / 100.0, 2) if h else "–", T.t("{n} days without an outage", {"n": int(d.good_days)})], ["Cost a month", T.money(Hosting.cost_of(w, d)), T.t("computing and fees")]]),
 		Ui.row([Ui.field("Safety net", Ui.pick(tiers, d.tier, func(k): Game.act(Hosting.set_option(w, id, "tier", k))), Ai.TIERS[d.tier].text), Ui.field("Answer speed", Ui.pick(Screens.names(Ai.SPEEDS), d.speed, func(k): Game.act(Hosting.set_option(w, id, "speed", k))), Ai.SPEEDS[d.speed].text), Ui.field("Request limits", Ui.pick(Screens.names(Ai.LIMITS), d.limit, func(k): Game.act(Hosting.set_option(w, id, "limit", k))), Ai.LIMITS[d.limit].text),
-			Ui.field("Computing kept free", Ui.number(d.cu, 0, 1e6, maxf(1.0, snappedf(maxf(d.need, d.cu) * 0.1, 1.0)), func(v): Game.act(Hosting.set_cards(w, id, v))), "0: as much as customers need." if d.mode == "auto" else "Always reserved for this service.")], 16)], 18, 12)
+			Ui.field("Computing kept free", Ui.number(d.cu, 0, 1e6, maxf(1.0, snappedf(maxf(d.need, d.cu) * 0.1, 1.0)), func(v): Game.act(Hosting.set_cards(w, id, v))), "0: as much as customers need." if d.mode == "auto" else "Always reserved for this service.")], 16),
+		Ui.row([Ui.grow(Ui.col([Ui.check("Rent computing for the busiest hours", d.get("burst", false), func(on): Game.act(Hosting.set_flag(w, id, "burst", on))), Ui.soft("Pays by the hour when your own isn't enough: {n} today.", {"n": T.money(Hosting.burst_cost(w, d))}, 13)], 0)), Ui.grow(Ui.col([Ui.check("Remember common answers", d.get("cache", false), func(on): Game.act(Hosting.set_flag(w, id, "cache", on))), Ui.soft("16% less computing and faster, but some answers sound alike.", {}, 13)], 0))], 16)], 18, 12)
 
-static func deploy(app: App, w: Dictionary, free: Dictionary) -> void:
-	var f := {"model": free.keys()[0]}
+static func deploy(app: App, w: Dictionary, free: Array) -> void:
+	var f := {"model": int(Chooser.best(free, "").id)}
 	app.dialog("Deploy a model", func(a: App, b: VBoxContainer):
 		b.add_child(Ui.para("The service runs from now on and costs a small fee. It takes computing only when a product sends it requests, unless you reserve some."))
-		b.add_child(Ui.field("Model", Ui.pick(free, f.model, func(k): f.model = k)))
+		b.add_child(Chooser.field(a, w, "Model", int(f.model), {"list": free}, func(k): f.model = k; a.redraw_dialog()))
 		b.add_child(Ui.button("Deploy", func():
 			if Game.act(Hosting.deploy(w, int(f.model)), "The model runs on our servers."):
 				a.close_dialog(), "main")), 480.0)

@@ -629,7 +629,7 @@ static func managers(t: Node) -> void:
 ## Games of the first version, made with that version, open and go on.
 static func oldsaves(t: Node) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Saves.root))
-	for name in ["v1-day-4", "v1-day-400", "v1-day-1300", "v2-day-40", "v2-day-1500", "v3-day-60", "v3-day-900", "v5-day-500", "v5-day-1200"]:
+	for name in ["v1-day-4", "v1-day-400", "v1-day-1300", "v2-day-40", "v2-day-1500", "v3-day-60", "v3-day-900", "v5-day-500", "v5-day-1200", "v6-day-800", "v7-day-1101"]:
 		var bytes := FileAccess.get_file_as_bytes("res://tests/old-saves/%s.db" % name)
 		var f := FileAccess.open(Saves.path_of(name), FileAccess.WRITE)
 		f.store_buffer(bytes)

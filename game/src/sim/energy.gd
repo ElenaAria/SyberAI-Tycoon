@@ -41,6 +41,11 @@ const CLIMATE := {
 	"atlantic": {"mean": 12.0, "swing": 9.0, "sun": 4.0, "wind": 0.34},
 	"pacific": {"mean": 16.0, "swing": 8.0, "sun": 4.5, "wind": 0.26},
 	"southern": {"mean": 21.0, "swing": -5.0, "sun": 5.6, "wind": 0.22},
+	# special places. open: air or water from outside cools without a research topic; wear: how fast machines age
+	"mine": {"mean": 12.0, "swing": 0.0, "sun": 0.0, "wind": 0.0, "calm": true, "wear": 0.8},
+	"polar": {"mean": -9.0, "swing": 11.0, "sun": 2.1, "wind": 0.36, "open": true, "wear": 0.9},
+	"desert": {"mean": 29.0, "swing": 8.0, "sun": 8.0, "wind": 0.2, "dry": true, "wear": 1.6},
+	"deep": {"mean": 7.0, "swing": 1.0, "sun": 0.0, "wind": 0.0, "calm": true, "open": true, "wear": 0.45},
 }
 const TARIFFS := {
 	"flex": {"name": "Variable price", "stage": 0, "factor": 1.0, "days": 0, "text": "Follows the market up and down. No term."},
@@ -86,8 +91,36 @@ static func _season(day: int) -> float:
 
 static func outside(region: String, day: int) -> float:
 	var c: Dictionary = CLIMATE[region]
-	return c.mean + c.swing * _season(day) + 3.0 * _chance(day, 3)
+	if c.get("calm", false):
+		return c.mean + 0.5 * _chance(day, 3)
+	return c.mean + c.swing * _season(day) + 3.0 * _chance(day, 3) + (7.5 if hot_spell(region, day) else 0.0)
 
+## Ten days of unusual heat, in some summers.
+static func hot_spell(region: String, day: int) -> bool:
+	var c: Dictionary = CLIMATE[region]
+	return c.swing != 0.0 and _season(day) * signf(c.swing) > 0.55 and _chance(day / 10, 9) > 0.72
+
+## What the sky does: "clear", "cloud", "rain", "storm", "snow", "sand", "heat" or "calm" where there is no sky.
+static func weather(region: String, day: int) -> String:
+	var c: Dictionary = CLIMATE[region]
+	if c.get("calm", false):
+		return "calm"
+	var bright := _chance(day, 1) # the same dice as sun()
+	var windy := _chance(day, 2) # and as wind()
+	if c.get("dry", false):
+		return "sand" if windy > 0.86 else ("heat" if hot_spell(region, day) else "clear")
+	if bright < -0.42:
+		if outside(region, day) < 1.5:
+			return "snow"
+		return "storm" if windy > 0.55 else "rain"
+	if hot_spell(region, day):
+		return "heat"
+	return "cloud" if bright < 0.0 else "clear"
+
+## "spring", "summer", "autumn", "winter": half of the world has them the other way round.
+static func season(region: String, day: int) -> String:
+	var t := fposmod(day / 365.25 + (0.5 if CLIMATE[region].swing < 0.0 else 0.0), 1.0)
+	return ["winter", "spring", "summer", "autumn"][int(fposmod(t + 1.0 / 12.0, 1.0) * 4.0)]
 ## The same day always has the same weather: -1 to 1.
 static func _chance(day: int, salt: int) -> float:
 	var x := sin(day * 12.9898 + salt * 78.233) * 43758.5453
@@ -128,6 +161,10 @@ static func machines(w: Dictionary, full := false) -> float:
 static func line(w: Dictionary) -> float:
 	return LINES[int(w.infra.office)] + w.energy.extra
 
+## The climate a site stands in: its region's, unless it is a special place.
+static func clime(s: Dictionary) -> String:
+	return Ai.SITES[s.kind].get("climate", s.region)
+
 ## kW that the lines and transformers of a building carry.
 static func feed(w: Dictionary, p: int) -> float:
 	return line(w) if p == 0 else Centre.find(w, p).fx.get("kw", 0.0) + YARD
@@ -144,7 +181,7 @@ static func building(w: Dictionary, fx: Dictionary, region: String, it: float, a
 	var calm := REST + clampf((out_t - REST) * 0.3, -2.0, 5.0)
 	var better: float = 1.0 + Rnd.effect(w, "cooling")
 	# cool air from outside does part of the work for nothing
-	var free: float = clampf((19.0 - out_t) / 16.0, 0.0, 0.75) if Rnd.effect(w, "outside_air") > 0.0 else 0.0
+	var free: float = clampf((19.0 - out_t) / 16.0, 0.0, 0.75) if Rnd.effect(w, "outside_air") > 0.0 or CLIMATE[region].get("open", false) else 0.0
 	var loads := away
 	for h in fx.get("halls", []):
 		loads += h.load
@@ -213,7 +250,7 @@ static var _memo := {}
 static func state(w: Dictionary) -> Dictionary:
 	var sites := []
 	for s in w.infra.sites:
-		sites.append([s.id, s.ready, s.region, s.get("fx", {}).get("sig", 0)])
+		sites.append([s.id, s.ready, s.region, s.get("fx", {}).get("sig", 0), s.get("let_kw", 0.0)])
 	var key := hash([w.day, w.infra.gpus, w.infra.broken, w.infra.servers, w.infra.get("mode", ""), w.campus.fx.get("sig", 0), w.infra.office, w.co.region, sites, w.rnd.done.size(), w.energy.util, w.energy.extra, w.staff.size(), Era.start])
 	if key == _key and not _memo.is_empty():
 		return _memo
@@ -231,7 +268,7 @@ static func state(w: Dictionary) -> Dictionary:
 			o = _limit(o, line(w))
 		else:
 			var s := Centre.find(w, p)
-			o = building(w, s.fx, s.region, it * part, 0.0, int(w.day))
+			o = building(w, s.fx, clime(s), it * part + s.get("let_kw", 0.0) * DUTY, 0.0, int(w.day))
 			o = _limit(o, feed(w, p))
 		out.places[p] = o
 		out.work += part * o.work
@@ -271,7 +308,7 @@ static func strain(w: Dictionary) -> float:
 ## The company with other cards, everything busy, on a warm day: "" or what goes wrong.
 ## most: how warm a room may get. Cards are sold up to STOP; what the company builds aims at WARM.
 static func trouble_with(w: Dictionary, gpus: Dictionary, most := STOP) -> Array:
-	var key := hash([most, gpus, w.infra.broken, w.infra.servers, w.infra.get("mode", ""), w.campus.fx.get("sig", 0), w.campus.away, w.infra.office, w.co.region, w.infra.sites.map(func(s): return [s.id, s.ready, s.region, s.get("fx", {}).get("sig", 0)]), w.rnd.done.size(), w.energy.extra, w.staff.size(), T.lang])
+	var key := hash([most, gpus, w.infra.broken, w.infra.servers, w.infra.get("mode", ""), w.campus.fx.get("sig", 0), w.campus.away, w.infra.office, w.co.region, w.infra.sites.map(func(s): return [s.id, s.ready, s.region, s.get("fx", {}).get("sig", 0), s.get("let_kw", 0.0)]), w.rnd.done.size(), w.energy.extra, w.staff.size(), T.lang])
 	if not _asked.has(key):
 		if _asked.size() > 400:
 			_asked.clear()
@@ -297,8 +334,8 @@ static func _trouble(w: Dictionary, gpus: Dictionary, most: float) -> Array:
 		if int(placed[p]) <= 0:
 			continue
 		var fx: Dictionary = w.campus.fx if p == 0 else Centre.find(w, p).fx
-		var region: String = w.co.region if p == 0 else Centre.find(w, p).region
-		var o := building(v, fx, region, it * placed[p] / float(all), float(w.campus.away.racks) if p == 0 else 0.0)
+		var region: String = w.co.region if p == 0 else clime(Centre.find(w, p))
+		var o := building(v, fx, region, it * placed[p] / float(all) + (Centre.find(w, p).get("let_kw", 0.0) * DUTY if p != 0 else 0.0), float(w.campus.away.racks) if p == 0 else 0.0)
 		var where := {"place": Centre.title(w, p)}
 		if o.temp > most:
 			return ["{place}: the cards would give off {heat} kW of heat, and the cooling there takes {can}. Build more cooling first.", where.merged({"heat": T.kw(o.heat), "can": T.kw(o.heat * o.cooled)}), p, "cooling"]
@@ -316,9 +353,9 @@ static func effect_solar(w: Dictionary) -> float:
 static func flows(w: Dictionary, p: int, day := -1) -> Dictionary:
 	var o := place(w, p)
 	var fx: Dictionary = w.campus.fx if p == 0 else Centre.find(w, p).fx
-	var region: String = w.co.region if p == 0 else Centre.find(w, p).region
+	var region: String = w.co.region if p == 0 else clime(Centre.find(w, p))
 	var load: float = o.draw
-	var panels: float = fx.get("kwp", 0.0) * sun(region, day) * 0.85 * effect_solar(w)
+	var panels: float = fx.get("kwp", 0.0) * sun(region, day) * 0.85 * effect_solar(w) * (0.25 if day >= 0 and weather(region, day) == "snow" else 1.0) # snow lies on them
 	var turbines: float = fx.get("wind", 0.0) * 24.0 * wind(region, day)
 	var steady: float = fx.get("steady", 0.0) * 24.0
 	var by_day := load * SUN_HOURS
@@ -572,6 +609,21 @@ static func _helpers(w: Dictionary, rack_kw: float) -> Array:
 
 ## A plan with enough cooling and power for these cards, or {} when there is no space for it.
 static func fitted(w: Dictionary, p: int, gpus: Dictionary) -> Dictionary:
+	var plan := Centre.plan(w, p)
+	var key := [p, gpus, hash(plan), hash(w.infra.gpus), hash(w.energy), int(w.day), int(w.co.stage)].hash()
+	if key == _fit_key: # the price was asked for a moment ago
+		return _fit.duplicate(true)
+	var c := _fitted(w, p, gpus, false)
+	if c.is_empty() or Campus.trouble_ways(c): # the quick way found no space: look at the whole building after each step
+		c = _fitted(w, p, gpus, true)
+	_fit_key = key
+	_fit = c.duplicate(true)
+	return c
+
+static var _fit_key := 0
+static var _fit := {}
+
+static func _fitted(w: Dictionary, p: int, gpus: Dictionary, strict: bool) -> Dictionary:
 	var v: Dictionary = w.duplicate()
 	v.infra = w.infra.duplicate(true)
 	v.infra.gpus = gpus
@@ -579,6 +631,7 @@ static func fitted(w: Dictionary, p: int, gpus: Dictionary) -> Dictionary:
 	v.energy = w.energy.duplicate(true)
 	v.energy.extra = 1e9
 	var c: Dictionary = v.campus if p == 0 else Centre.find(v, p).plan
+	var memo := {}
 	for round_ in 60:
 		var t := trouble_with(v, gpus, WARM)
 		if t.is_empty() or int(t[2]) != p:
@@ -588,11 +641,12 @@ static func fitted(w: Dictionary, p: int, gpus: Dictionary) -> Dictionary:
 		if t[3] == "power":
 			for r in c.rooms:
 				if not done and r.kind == "power":
-					done = _put(c, r, "trafo")
+					done = _put(c, r, "trafo", memo, strict)
 			if not done and int(w.co.stage) >= 3:
 				done = _outside(c, "substation")
+				memo.erase("m") # the map doesn't know of it
 		else:
-			var o := building(v, fx, w.co.region if p == 0 else Centre.find(v, p).region, machines(v, true) * Centre.placed(v)[p] / maxf(1.0, Infra.cards(v)), float(v.campus.away.racks) if p == 0 else 0.0)
+			var o := building(v, fx, w.co.region if p == 0 else clime(Centre.find(v, p)), machines(v, true) * Centre.placed(v)[p] / maxf(1.0, Infra.cards(v)) + (Centre.find(v, p).get("let_kw", 0.0) * DUTY if p != 0 else 0.0), float(v.campus.away.racks) if p == 0 else 0.0)
 			var list: Array = o.halls.duplicate()
 			list.sort_custom(func(a, b): return a.temp > b.temp)
 			for h in list:
@@ -604,7 +658,7 @@ static func fitted(w: Dictionary, p: int, gpus: Dictionary) -> Dictionary:
 					var room := Campus.room(c, int(h.id))
 					var put := 0
 					for n in clampi(ceili(lack / maxf(i.get("air", 0.0) * 0.75, i.get("liquid", 0.0))), 1, 12):
-						if not _put(c, room, k):
+						if not _put(c, room, k, memo, strict):
 							break
 						put += 1
 					if put > 0:
@@ -619,17 +673,68 @@ static func fitted(w: Dictionary, p: int, gpus: Dictionary) -> Dictionary:
 			Centre.settle(Centre.find(v, p))
 	return {}
 
-static func _put(c: Dictionary, r: Dictionary, kind: String) -> bool:
-	var m := Campus.map(c)
-	for rot in [0, 1, 2, 3]:
-		for cell in r.cells:
-			if Campus.place(c, kind, cell.x, cell.z, rot, 99, m, int(r.floor)) == "":
-				if Campus.trouble_ways(c):
-					c.items.pop_back()
-					m = Campus.map(c)
-					continue
-				return true
+## Puts a thing somewhere into a room. `memo` remembers the map and, for each room and thing, where the
+## search stopped: places that didn't work before won't work later, when there is even less space.
+static func _put(c: Dictionary, r: Dictionary, kind: String, memo := {}, strict := true) -> bool:
+	if not memo.has("m"):
+		memo["m"] = Campus.map(c)
+	var key := [int(r.id), kind]
+	var tries := 0 # places that would block somebody's way
+	var n: int = r.cells.size()
+	for k in range(memo.get(key, 0), n * 4):
+		var cell: Vector3i = r.cells[k % n]
+		if Campus.place(c, kind, cell.x, cell.z, k / n, 99, memo.m, int(r.floor)) != "":
+			continue
+		if (not strict and _walk_around(c, memo.m, kind, cell, k / n)) or ((strict or tries < 4) and Campus.trouble_ways(c).is_empty()):
+			memo[key] = k + 1
+			return true
+		c.items.pop_back()
+		memo["m"] = Campus.map(c)
+		tries += 1
+		if tries >= 24:
+			break
+	memo[key] = n * 4
 	return false
+
+## Can people still walk around a thing that was just put down, from any side of it to any other?
+## Then nobody's way through the building was cut.
+static func _walk_around(c: Dictionary, m: Dictionary, kind: String, at: Vector3i, rot: int) -> bool:
+	var ring := {}
+	for x in Campus.cells_of(kind, at.x, at.z, at.y, rot):
+		for dx in [-1, 0, 1]:
+			for dz in [-1, 0, 1]:
+				var n := Vector3i(x.x + dx, x.y, x.z + dz)
+				if m.room.has(n) and not m.solid.has(n):
+					ring[n] = true
+	if ring.is_empty():
+		return false
+	var first: Vector3i = ring.keys()[0]
+	var seen := {first: true}
+	var stack := [first]
+	while stack:
+		var cell: Vector3i = stack.pop_back()
+		for d in Campus.DIRS:
+			var n: Vector3i = cell + d
+			if ring.has(n) and not seen.has(n) and Campus.passes(c, m, cell, n):
+				seen[n] = true
+				stack.append(n)
+	if seen.size() < ring.size():
+		return false
+	# and nothing close by was cut off from the people who use it
+	var near := {c.items[-1].id: true}
+	for x in Campus.cells_of(kind, at.x, at.z, at.y, rot):
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				var id: int = m.item.get(Vector3i(x.x + dx, x.y, x.z + dz), 0)
+				if id != 0:
+					near[id] = true
+	var walk := func(cell: Vector3i) -> bool: return m.room.has(cell) and not m.solid.has(cell)
+	for i in c.items:
+		if near.has(int(i.id)):
+			var list := Campus.seats(i)
+			if list and not list.any(func(q): return walk.call(q.cell) or Campus.DIRS.any(func(d): return walk.call(q.cell + d) and m.room.get(q.cell + d, 0) == m.room.get(q.cell, -1))):
+				return false
+	return true
 
 static func _outside(c: Dictionary, kind: String) -> bool:
 	var m := Campus.map(c)
@@ -757,12 +862,13 @@ static func preview(w: Dictionary, fx: Dictionary, p: int, full: bool) -> Dictio
 				each = maxf(each, card_kw(w, k))
 	var room: int = Centre.powered(fx) * Build.RACK_CARDS
 	var many: int = room if full else mini(room, Centre.placed(w).get(p, 0))
-	var region: String = w.co.region if p == 0 else Centre.find(w, p).region
-	return building(w, fx, region, many * each * 1.06, 0.0)
+	var region: String = w.co.region if p == 0 else clime(Centre.find(w, p))
+	return building(w, fx, region, many * each * 1.06 + (Centre.find(w, p).get("let_kw", 0.0) * DUTY if p != 0 else 0.0), 0.0)
 
 # ---------- time ----------
 
 static func daily(w: Dictionary) -> void:
+	_storms(w)
 	# how busy the company's own machines are
 	var busy := 0.0
 	if Infra.owned_cu(w) > 0.0:
@@ -807,6 +913,17 @@ static func daily(w: Dictionary) -> void:
 	if b.own > 5.0 and b.own >= b.load * 0.999:
 		Progress.award(w, "own_power")
 
+## A storm may tear down a power line. Whoever has batteries and a generator hardly notices.
+static func _storms(w: Dictionary) -> void:
+	for r in w.infra.regions:
+		if weather(r, int(w.day)) == "storm" and R.chance(w, 0.022 * w.cfg.events):
+			var hours := R.between(w, 2.0, 34.0)
+			var hit := Ops.blackout(w, r, hours)
+			if hit > 0:
+				World.news(w, "alert", "A storm cut the power in {region} for {n} hours. Our machines went dark.", {"region": "=" + C.REGIONS[r].name, "n": roundi(hours)})
+			elif Ops.places(w).any(func(p): return Ops.region_of(w, p) == r and (Centre.placed(w).get(p, 0) > 0)):
+				World.news(w, "infra", "A storm cut the power in {region} for {n} hours. Our machines ran on.", {"region": "=" + C.REGIONS[r].name, "n": roundi(hours)})
+
 static func monthly(w: Dictionary) -> void:
 	var e: Dictionary = w.energy
 	e.index = clampf(e.index + (1.0 - e.index) * 0.12 + R.normal(w) * 0.055, 0.65, 1.7)
@@ -837,7 +954,7 @@ static func weekly(w: Dictionary) -> void:
 				return
 			var k: String = kinds[0]
 			var n: int = mini(int(w.infra.gpus[k]) - Infra.broken(w, k), 1 + int(h.load * Build.RACK_CARDS * (0.02 if h.suppress > 0 else 0.25) * R.f(w)))
-			w.infra.broken[k] = Infra.broken(w, k) + n
+			w.infra.broken[k] = Infra.worn(w, k) + n
 			World.news(w, "alert", "Fire in a hot server room: {n} × {thing} damaged. {how}", {"n": n, "thing": "=" + C.GPUS[k].name, "how": "=The gas put it out at once." if h.suppress > 0 else "=Nothing there could put it out."})
 			World.fame(w, -1.0)
 
@@ -873,3 +990,7 @@ static func adopt(w: Dictionary) -> void:
 			w.campus.fx = Campus.measure(c)
 		else:
 			Centre.settle(Centre.find(w, p))
+
+## The part of last month's electricity that was clean: from the company's own plants, or bought as such.
+static func clean_part(w: Dictionary) -> float:
+	return clampf(w.energy.history[-1].get("green", 0.0), 0.0, 1.0) if w.energy.history else 0.0

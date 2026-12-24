@@ -19,6 +19,7 @@ var active := false
 var demo := false # behind the title: turns slowly, and nobody can click
 var chosen := {"kind": "", "id": 0}
 var hour := 10.0
+var racks := 0 # that stand in this building
 var place := 0 # which building: 0 is the office, any other number a data centre
 var level := 0 # the floor in view; one above the highest shows the roof
 var _key := ""
@@ -43,6 +44,8 @@ var _wind := 0.5
 var heat := false # colours each server room by how warm it is
 var _heat: Node3D
 var _heat_key := ""
+var _alarms: Node3D # signs above machines that failed
+var _alarm_key := ""
 
 func _init() -> void:
 	around = Surroundings.new()
@@ -60,6 +63,8 @@ func _init() -> void:
 	add_child(_label)
 	_heat = Node3D.new()
 	add_child(_heat)
+	_alarms = Node3D.new()
+	add_child(_alarms)
 
 static func _sign() -> Label3D:
 	var l := Label3D.new()
@@ -96,6 +101,7 @@ func sync(w: Dictionary) -> void:
 			crowd.clear()
 			building._state = {} # numbers of furniture count from one in every building
 		crowd.place = place
+		_sky(w)
 		around.show_land(c)
 		building.show_campus(c)
 		crowd.show_campus(w, c, Paths.new(c))
@@ -106,8 +112,51 @@ func sync(w: Dictionary) -> void:
 	crowd.world = w
 	crowd.refresh()
 	_racks(w)
+	_sky(w)
+	around.show_land(c) # only does something when the season has changed
 	_wind = clampf(Energy.wind(w.co.region if place == 0 else Centre.find(w, place).region, int(w.day)) * 2.2, 0.05, 1.0)
 	show_heat()
+	show_alarms()
+
+## The weather and the season where this building stands.
+func _sky(w: Dictionary) -> void:
+	var r: String = w.co.region if place == 0 else Energy.clime(Centre.find(w, place))
+	var day := int(w.day)
+	around.terrain = _campus.get("terrain", "")
+	var mild: float = Energy.CLIMATE[r].mean + Energy.CLIMATE[r].swing * Energy._season(day)
+	around.show_sky(Energy.weather(r, day), Energy.season(r, day), mild < 3.4, Game.settings.graphics == "low")
+
+## A red sign over every machine of this floor that waits for a repair.
+func show_alarms() -> void:
+	var on: bool = not builder.on and not building.roofed and not _campus.is_empty() and Game.running()
+	var list: Array = Ops.open_at(Game.w, place) if on else []
+	var key := "%d %d %s" % [place, level, list.map(func(j): return [j.item, int(j.who) != 0, int(j.left * 2.0)])] if list else ""
+	if key == _alarm_key and (list or _alarms.get_child_count() == 0):
+		return
+	_alarm_key = key
+	for n in _alarms.get_children():
+		n.queue_free()
+	for j in list:
+		var i := Campus.item(_campus, int(j.item))
+		if i.is_empty() or int(i.floor) != level:
+			continue
+		var s := Campus.size_of(i.kind, int(i.rot))
+		var at := Vector3(i.x + s.x / 2.0, 0, i.z + s.y / 2.0)
+		var c := Color("ffb02e") if int(j.who) != 0 else Color("ff4133")
+		var m := Mold.new()
+		m.on("film")
+		ring(m, Rect2(Vector2(i.x, i.z), Vector2(s)).grow(0.12), 0.1, 0.05)
+		var n := MeshInstance3D.new()
+		n.mesh = m.mesh({"film": Mats.film(Color(c, 0.95))})
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var l := _sign()
+		l.text = "⚠ %s\n%s" % [T.t(Ops.WHAT[j.what]), T.pct(1.0 - j.left / j.work)] if list.size() < 7 else "⚠"
+		l.font_size = 24
+		l.modulate = c.lightened(0.25)
+		l.position = at + Vector3(0, 3.0, 0)
+		_alarms.add_child(n)
+		_alarms.add_child(l)
+	_alarms.position.y = level * Building.STOREY
 
 ## A film over the floor of each server room, from blue to red, with its temperature above.
 func show_heat() -> void:
@@ -175,6 +224,7 @@ func set_level(n: int) -> void:
 		chosen = {"kind": "", "id": 0}
 	mark()
 	show_heat()
+	show_alarms()
 	levelled.emit()
 
 ## Where something is, or -1.
@@ -209,15 +259,23 @@ func visit(to: int) -> void:
 
 ## Racks light up for the cards that stand in them.
 func _racks(w: Dictionary) -> void:
+	racks = 0
 	var cards: int = Centre.placed(w).get(place, 0)
+	var owners := Cloud.map(w, place)
 	var works := Rnd.training_wanted(w)
 	var hosts: bool = not w.deployments.is_empty()
 	var k := 0
 	for i in _campus.items:
 		if i.kind in ["locker", "rack", "pod", "bath"]:
+			racks += 1
 			var most := Build.RACK_CARDS * int(Build.ITEMS[i.kind].get("load", 1))
 			var here := clampi(cards, 0, most)
+			if owners.has(int(i.id)):
+				building.set_state(int(i.id), 0.0 if i.get("off", false) else 1.0, 0.5)
+				continue
 			cards -= here
+			if i.get("off", false):
+				here = 0
 			building.set_state(int(i.id), here / float(most), 0.0 if here == 0 else (1.0 if works and (k % 3 != 0 or not hosts) else (0.5 if hosts else 0.0)))
 			k += 1
 		elif i.kind in ["console", "videowall"]:
@@ -243,6 +301,7 @@ func _process(delta: float) -> void:
 	elif speed > 1:
 		hour = move_toward(hour, SHOWN_HOUR, delta * 4.0) if hour < 9.0 or hour > 17.0 else 9.0 + fmod(hour - 9.0 + delta * 0.05, 8.0)
 	around.hour(hour)
+	around.drops.step(delta, rig.goal)
 	if speed > 0 and Game.settings.motion:
 		building.blow(0.35 + 0.9 * _wind, delta)
 	crowd.hour = hour

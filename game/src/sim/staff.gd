@@ -174,7 +174,7 @@ static func need(w: Dictionary, dept: String) -> float:
 		"finance": return 0.8 + n * 0.02
 		"hr": return 0.6 + n * 0.03
 		"legal": return 0.8 + int(w.co.stage) * 0.8
-		"support": return 0.5 + customers / 15000.0
+		"support": return 0.5 + customers / 9000.0
 		"security": return 0.8 + int(w.co.stage) * 1.2 + customers / 200000.0
 		"infra": return 0.6 + minf(Infra.owned_cu(w), 4000.0) / 120.0 + 0.15 * w.deployments.size()
 		"training": return 0.8 + Infra.capacity(w) / 200.0
@@ -213,12 +213,14 @@ static func daily(w: Dictionary) -> void:
 		teams[e.dept].append(e)
 	var boss_too := founder(w)
 	var jobs := duties(w)
+	var tasks := Tasks.morning(w)
 	for id in w.depts:
 		var d: Dictionary = w.depts[id]
 		var team: Array = teams[id]
 		if not d.open:
 			continue
 		var o := 0.0
+		var lent := 0.0 # what people with a task of their own would add here
 		var prod := 0.0
 		var perf := 0.0
 		var rec := recommended(w, id)
@@ -234,7 +236,13 @@ static func daily(w: Dictionary) -> void:
 				p *= 0.35
 			p *= clampf(1.1 - maxf(0.0, d.workload - 1.1) * 0.4, 0.7, 1.1)
 			e.productivity = p
-			o += main_skill(e) / 50.0 * p * (0.5 if jobs and e == boss_too else 1.0)
+			if e.has("task"):
+				var mates: Array = tasks[Tasks.key(e.task.kind, int(e.task.id))]
+				Tasks.day(w, e, p, mates)
+				if id == Tasks.KINDS[e.task.kind].depts[0]:
+					lent += main_skill(e) / 50.0 * p
+			else:
+				o += main_skill(e) / 50.0 * p * (0.5 if jobs and e == boss_too else 1.0)
 			prod += p
 			perf += e.performance
 			_person_day(w, e, d, place.morale - (8.0 if inside > int(w.infra.desks) else 0.0))
@@ -242,13 +250,14 @@ static func daily(w: Dictionary) -> void:
 			o += boss_too.skills.get(C.DEPTS[id].skill, 20.0) / 50.0 * boss_too.productivity * jobs[id]
 			_practise(boss_too, id, jobs[id])
 		d.out = o
-		d.eff = o / (o + need(w, id)) if o > 0.0 else 0.0
+		d.eff = (o + lent) / (o + lent + need(w, id)) if o + lent > 0.0 else 0.0
 		d.productivity = prod / team.size() if team else 0.0
 		d.performance = perf / team.size() if team else 0.0
-		var wl: float = demand(w, id) / maxf(0.3, o) if team else 0.0
+		var wl: float = demand(w, id) / maxf(0.3, o + lent) if team else 0.0
 		d.workload = lerpf(d.workload, clampf(wl, 0.0, 2.0), 0.1)
 	if int(w.day) % 7 == 0:
 		_applications(w)
+		Tasks.weekly(w)
 
 ## Whoever does a job every day gets better at it.
 static func _practise(e: Dictionary, dept: String, part: float) -> void:
@@ -313,7 +322,48 @@ static func weekly(w: Dictionary) -> void:
 		if risk > 0.0 and R.chance(w, risk):
 			_leave(w, e)
 			World.news(w, "people", "{name} resigned.", {"name": e.name})
+		elif e.has("offer"):
+			offer_ends(w, e)
 	w.candidates = w.candidates.filter(func(c): return int(w.day) - int(c.day) < 45)
+
+## What a department changes in the company today: [text, vars]. The same figures the rules use.
+static func effect(w: Dictionary, id: String) -> Array:
+	var e := eff(w, id)
+	if out(w, id) <= 0.0:
+		return ["Nobody does this work now.", {}]
+	match id:
+		"executive": return ["Everybody works {n} faster.", {"n": T.pct(0.16 * e, 1)}]
+		"research": return ["{n} research points a day.", {"n": T.dec(Rnd.points_per_day(w))}] if w.rnd.active != "" else ["Waiting: choose a research topic.", {}]
+		"ml": return ["{n} days of engineering work a day, for {k} programmes.", {"n": T.dec(out(w, id)), "k": w.programs.size()}] if w.programs else ["Waiting: no model programme is running.", {}]
+		"data": return ["Data jobs in work: {n}. Good data is worth {k} more.", {"n": w.data_jobs.size(), "k": T.pct(0.6 * e / 0.7)}]
+		"training": return ["Training runs waste {n} less computing.", {"n": T.pct(0.32 * e / 1.28)}]
+		"infra": return ["{n} of your cards are usable, and {k} repairs a week.", {"n": T.pct(Infra.uptime(w)), "k": T.dec(0.7 + 3.0 * out(w, id) + Centre.hands(w), 0)}]
+		"product", "software":
+			var jobs: int = w.products.filter(func(p): return p.stage == "building").size() + (Contracts.active(w).size() if id == "software" else 0)
+			return ["Products and contracts in work: {n}.", {"n": jobs}] if jobs else ["Waiting: nothing is being built.", {}]
+		"marketing": return ["{n} of all customers hear of your products.", {"n": T.pct(Market.awareness_goal(w))}]
+		"sales": return ["{n} more customers choose you, and clients ask more often.", {"n": T.pct(0.6 * e)}]
+		"finance": return ["Loans at {n}, and fees {k} lower.", {"n": T.pct(Fin.loan_rate(w), 1), "k": T.pct(0.5 * e)}]
+		"hr": return ["Morale +{n} for everybody.", {"n": T.dec(14.0 * e)}]
+		"legal": return ["Penalties and claims {n} lower.", {"n": T.pct(0.45 * e)}]
+		"support": return ["Satisfaction +{n}, for {k} customers.", {"n": T.dec(22.0 * e, 0), "k": T.num(Products.customers(w))}]
+		"security": return ["{n} fewer security incidents.", {"n": T.pct((0.25 - e) / -0.85 if e > 0.25 else 0.0)}]
+	return [C.DEPTS[id].does, {}]
+
+## Somebody with a rival's offer decides: a matched offer keeps them, and good people are lost otherwise.
+static func offer_ends(w: Dictionary, e: Dictionary) -> void:
+	if e.salary >= e.offer.pay * 0.98:
+		e.erase("offer")
+		e.morale = clampf(e.morale + 6.0, 0.0, 100.0)
+	elif int(w.day) >= int(e.offer.until):
+		var r := Rivals.find(w, e.offer.rival)
+		e.erase("offer")
+		if r.is_empty() or not r.alive or not R.chance(w, clampf(0.95 - e.morale / 160.0 - (0.25 if e.mood == "loyal" else 0.0), 0.1, 0.9)):
+			World.news(w, "people", "{name} stays, although others pay more.", {"name": e.name})
+			return
+		r.talent = minf(1.3, r.talent + 0.02)
+		_leave(w, e)
+		World.news(w, "alert", "{name} works for {rival} now.", {"name": e.name, "rival": r.name})
 
 static func monthly(w: Dictionary) -> void:
 	for id in w.depts:
@@ -333,6 +383,7 @@ static func _leave(w: Dictionary, e: Dictionary) -> void:
 		if int(d.manager) == int(e.id):
 			d.manager = 0
 	w.stats.left = int(w.stats.get("left", 0)) + 1
+	Tasks.gone(w, e)
 
 # ---------- hiring ----------
 
@@ -467,6 +518,8 @@ static func set_salary(w: Dictionary, id: int, salary: float) -> String:
 	if change > 0.0:
 		e.raised = w.day
 	e.salary = roundf(salary)
+	if e.has("offer") and e.salary >= e.offer.pay * 0.98:
+		e.erase("offer")
 	note(w, e, "Salary set to {pay} a month", {"pay": T.money(e.salary)})
 	return ""
 

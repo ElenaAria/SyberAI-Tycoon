@@ -14,7 +14,7 @@ static func value_of(income: float, before: float, cash: float, cap: float, staf
 
 static func value(w: Dictionary) -> float:
 	var h: Array = w.fin.history
-	var income: float = Products.mrr(w) + Contracts.monthly(w)
+	var income: float = Products.mrr(w) + Contracts.monthly(w) + Cloud.month(w) * 0.7
 	var before: float = h[-6].mrr if h.size() >= 6 else (h[0].mrr if h.size() > 0 else 0.0)
 	var v: float = value_of(income, before, w.fin.cash, Rnd.best_capability(w), w.staff.size())
 	return maxf(50000.0, (v + Fin.equipment(w) * 0.4) * World.mod(w, "invest") * (0.85 + w.co.reputation / 330.0) - Fin.debt(w))
@@ -67,6 +67,8 @@ static func score(w: Dictionary) -> float:
 	return s / a.size()
 
 static func open_round(w: Dictionary) -> String:
+	if Stock.listed(w) or Stock.of(w).state != "":
+		return "The company sells its shares on the stock exchange now."
 	var r := next_round(w)
 	if not w.invest.round.is_empty() or not w.invest.offers.is_empty():
 		return "A funding round is already under way."
@@ -156,7 +158,8 @@ static func decline(w: Dictionary, id: int) -> String:
 	return ""
 
 static func monthly(w: Dictionary) -> void:
-	w.co.valuation = value(w)
+	if not Stock.listed(w):
+		w.co.valuation = value(w)
 	var inv: Dictionary = w.invest
 	if inv.raised <= 0.0:
 		return

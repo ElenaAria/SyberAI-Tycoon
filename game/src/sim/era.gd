@@ -52,6 +52,7 @@ static var ceiling := 78.0
 ## Turns the calendar to a company's day.
 static func use(w: Dictionary) -> void:
 	turn(int(w.cfg.get("start", LAST)), int(w.day))
+	Chips.use(w)
 
 static func turn(first: int, day: int) -> void:
 	start = first

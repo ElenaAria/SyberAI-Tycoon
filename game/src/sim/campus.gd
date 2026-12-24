@@ -585,6 +585,8 @@ static func offered(w: Dictionary, x: Dictionary) -> String:
 ## Outside, on free land or on a flat roof.
 static func _fits_outside(c: Dictionary, m: Dictionary, kind: String, x: int, z: int, rot: int, ignore: int, level: int) -> String:
 	var roof: bool = Build.ITEMS[kind].get("roof", false)
+	if c.get("under", false):
+		return "Nothing stands outside this building."
 	if level > 0 and not roof:
 		return "That stands on the ground, outside."
 	for cell in cells_of(kind, x, z, level, rot):
@@ -735,6 +737,12 @@ static func demolish(c: Dictionary, id: int) -> String:
 	return ""
 
 ## Sets a ready-made room down, turned by quarter turns.
+## The rooms of a blueprint: itself, or the parts of a wing. [{kind, size, items, x, z}]
+static func parts_of(b: Dictionary) -> Array:
+	if not b.has("parts"):
+		return [b.merged({"x": 0, "z": 0})]
+	return b.parts.map(func(p): return p if p.has("kind") else Build.BLUEPRINTS[p.print].merged({"x": p.x, "z": p.z}))
+
 static func stamp(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, stage := 99, level := 0) -> String:
 	if int(b.get("stage", 0)) > stage:
 		return "That opens at a later company stage."
@@ -747,6 +755,17 @@ static func stamp(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, stage 
 		for j in (d if rot % 2 == 0 else w):
 			if m.room.has(Vector3i(x + i, level, z + j)):
 				return "There is already a room."
+	if b.has("parts"): # the hall first, so that every other room gets its door to it
+		for p in parts_of(b):
+			var at := Vector2i(p.x, p.z)
+			match rot % 4:
+				1: at = Vector2i(d - p.z - p.size[1], p.x)
+				2: at = Vector2i(w - p.x - p.size[0], d - p.z - p.size[1])
+				3: at = Vector2i(p.z, w - p.x - p.size[0])
+			var bad := stamp(c, p, x + at.x, z + at.y, rot, stage, level)
+			if bad != "":
+				return bad
+		return ""
 	var err := add_room(c, b.kind, x, z, w if rot % 2 == 0 else d, d if rot % 2 == 0 else w, stage, level)
 	if err != "":
 		return err
@@ -817,7 +836,7 @@ static func trouble(w: Dictionary, c: Dictionary) -> Array:
 	var ways := trouble_ways(c)
 	if ways:
 		return ways
-	var f := measure(c)
+	var f := measure(c, true)
 	# no machines without cooling
 	if f.chilled <= 0.0 and c.get("gift", {}).get("cool", 0.0) <= 0.0:
 		for h in f.halls:
@@ -827,7 +846,9 @@ static func trouble(w: Dictionary, c: Dictionary) -> Array:
 	var slots := Infra.slots(w)
 	var s := Centre.find(w, int(c.get("site", 0)))
 	if s:
-		slots += Centre.powered(f) * Build.RACK_CARDS - Centre.slots(s)
+		if Centre.powered(f) < int(s.get("let", 0)):
+			return ["Tenants use {n} rack loads in this building. The plan leaves too few.", {"n": int(s.let)}, null]
+		slots += (Centre.powered(f) - int(s.get("let", 0))) * Build.RACK_CARDS - Centre.slots(s)
 	else:
 		slots += (f.racks + int(c.away.racks) - int(w.infra.places)) * Build.RACK_CARDS
 	if Infra.cards(w) > slots:
@@ -1000,7 +1021,8 @@ static func settle(w: Dictionary) -> void:
 	w.campus.team_part = together(w)
 
 ## What the layout offers: counts, and the effects on people.
-static func measure(c: Dictionary) -> Dictionary:
+## whole: as if nothing were broken, for plans.
+static func measure(c: Dictionary, whole := false) -> Dictionary:
 	var m := map(c)
 	var f := {"desks": 0, "racks": 0, "labs": 0, "m2": 0.0, "work_m2": 0.0, "meet": 0, "rest": 0.0, "comfort": 50.0, "ups": 0,
 		"load": 0, "feeds": 0, "net": 0, "tb": 0, "watch": 0, "guard": 0, "mend": 0, "spares": 0, "school": 0, "teach": 0, "tower": 0, "green": 0.0,
@@ -1021,6 +1043,8 @@ static func measure(c: Dictionary) -> Dictionary:
 	var desks := []
 	for i in c.items:
 		var k: Dictionary = Build.ITEMS[i.kind]
+		if i.get("off", false) and not whole and not i.kind in Ops.RACKS:
+			continue # waits for a repair
 		for x in ["feeds", "kw", "chilled", "tower", "kwp", "kwh", "wind", "steady", "green"]: # these count wherever they stand
 			if k.has(x):
 				f[x] += k[x]

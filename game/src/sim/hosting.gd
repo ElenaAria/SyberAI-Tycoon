@@ -20,7 +20,7 @@ static func of_model(w: Dictionary, model_id: int) -> Dictionary:
 	return {}
 
 static func products(w: Dictionary, d: Dictionary) -> Array:
-	return w.products.filter(func(p): return p.stage == "live" and int(p.model) == int(d.model))
+	return w.products.filter(func(p): return p.stage == "live" and Products.uses(p, int(d.model)))
 
 static func deploy(w: Dictionary, model_id: int) -> String:
 	var m := Rnd.model(w, model_id)
@@ -42,7 +42,7 @@ static func ensure(w: Dictionary, model_id: int) -> void:
 ## A service that started by itself ends by itself when no product needs it any more.
 static func tidy(w: Dictionary, model_id: int) -> void:
 	var d := of_model(w, model_id)
-	if not d.is_empty() and d.auto and d.mode == "auto" and not w.products.any(func(p): return p.stage != "retired" and int(p.model) == model_id):
+	if not d.is_empty() and d.auto and d.mode == "auto" and not w.products.any(func(p): return p.stage != "retired" and Products.uses(p, model_id)):
 		drop(w, model_id)
 
 static func drop(w: Dictionary, model_id: int) -> void:
@@ -55,7 +55,7 @@ static func stop(w: Dictionary, id: int) -> String:
 	var d := find(w, id)
 	if d.is_empty():
 		return "That service no longer runs."
-	if w.products.any(func(p): return p.stage != "retired" and int(p.model) == int(d.model)):
+	if w.products.any(func(p): return p.stage != "retired" and Products.uses(p, int(d.model))):
 		return "A product still uses this model."
 	drop(w, int(d.model))
 	return ""
@@ -100,13 +100,18 @@ static func needs(w: Dictionary) -> Dictionary:
 			continue
 		var load := 0.0
 		for p in w.products:
-			if p.stage == "live" and int(p.model) == int(d.model):
-				load += p.customers / 1000.0 * use_of(p) * C.PRODUCT_KINDS[p.kind].use * LOAD
-		load *= Models.serve_cost(m) / eff * Ai.TIERS[d.tier].extra * Ai.SPEEDS[d.speed].extra * Ai.LIMITS[d.limit].use
+			if p.stage == "live" and Products.uses(p, int(d.model)):
+				load += Products.part_on(p, int(d.model)) * p.customers / 1000.0 * use_of(p) * C.PRODUCT_KINDS[p.kind].use * LOAD
+		load *= Models.serve_cost(m) / eff * Ai.TIERS[d.tier].extra * Ai.SPEEDS[d.speed].extra * Ai.LIMITS[d.limit].use * (1.0 - Net.cached(w)) * (0.84 if d.get("cache", false) else 1.0)
 		var want: float = load if d.mode == "auto" else d.cu
 		out.by[d.id] = {"need": load, "want": want}
 		out.need += load
 		out.want += want
+	var rented := Cloud.rented_cu(w)
+	if rented > 0.0:
+		out.by["tenants"] = {"need": rented, "want": rented}
+		out.need += rented
+		out.want += rented
 	return out
 
 static func outage(w: Dictionary, dep_id: int) -> Dictionary:
@@ -123,7 +128,22 @@ static func short(w: Dictionary, p: Dictionary, split: Dictionary) -> float:
 	var o := outage(w, int(d.id))
 	var need: float = d.need
 	var lacking: float = clampf(1.0 - split.by.get(d.id, 0.0) / need, 0.0, 1.0) if need > 0.0 else 0.0
+	if d.get("burst", false): # rented computing for the busiest hours
+		lacking *= 0.25
 	return maxf(lacking, o.get("share", 0.0))
+
+## What a service pays today for computing that it rents by the hour.
+static func burst_cost(w: Dictionary, d: Dictionary) -> float:
+	return maxf(0.0, d.need - d.got) * 0.75 * Infra.cu_price(w) * 1.9 / 30.0 if d.get("burst", false) else 0.0
+
+static func set_flag(w: Dictionary, id: int, key: String, on: bool) -> String:
+	var d := find(w, id)
+	if d.is_empty():
+		return "That service no longer runs."
+	if not key in ["burst", "cache"]:
+		return "Choose a different setting."
+	d[key] = on
+	return ""
 
 ## Answer time in simulated milliseconds.
 static func latency(w: Dictionary, d: Dictionary) -> float:
@@ -131,16 +151,14 @@ static func latency(w: Dictionary, d: Dictionary) -> float:
 	if m.is_empty():
 		return 0.0
 	var crowded: float = 1.0 + 1.6 * pow(clampf(d.load, 0.0, 1.6), 3.0)
-	var far: float = 1.18 - 0.05 * minf(5.0, w.infra.regions.size() + w.infra.sites.filter(func(s): return s.ready).size())
-	if w.infra.edge > 0.0:
-		far -= 0.1
+	var far := Net.far(w) - (0.1 if w.infra.edge > 0.0 else 0.0) - (0.06 if d.get("cache", false) else 0.0)
 	return 170.0 * pow(Models.serve_cost(m), 0.38) * Ai.SPEEDS[d.speed].wait * crowded * far
 
 static func month_cost(w: Dictionary) -> float:
 	var s := 0.0
 	for d in w.deployments:
 		s += Ai.TIERS[d.tier].fee + d.requests * 30.0 * MONTH_REQUEST_FEE
-	return s * w.cfg.costs
+	return s * w.cfg.costs + Net.month(w)
 
 ## What one deployment costs in a month: its computing and its fees.
 static func cost_of(w: Dictionary, d: Dictionary) -> float:
@@ -156,12 +174,15 @@ static func daily(w: Dictionary) -> void:
 		d.need = asks.by.get(d.id, {"need": 0.0}).need
 		d.got = got.get(d.id, 0.0)
 		# without a reserve the queue grows; an automatic service keeps a little free
-		d.load = 0.62 if d.need <= 0.0 else clampf(d.need / maxf(0.001, d.got) * (0.72 if d.mode == "auto" else 0.9), 0.05, 2.0)
+		d.load = 0.62 if d.need <= 0.0 else clampf(d.need / maxf(0.001, d.got) * (0.72 if d.mode == "auto" else 0.9) * Net.smooth(w), 0.05, 2.0)
+		if d.get("burst", false):
+			Fin.post(w, "hosting", -burst_cost(w, d))
+			d.load = minf(d.load, 0.95)
 		d.latency = latency(w, d)
 		var requests := 0.0
 		for p in w.products:
-			if p.stage == "live" and int(p.model) == int(d.model):
-				requests += p.usage
+			if p.stage == "live" and Products.uses(p, int(d.model)):
+				requests += p.usage * Products.part_on(p, int(d.model))
 		d.requests = requests
 		d.tokens = requests * Ai.TOKENS_PER_REQUEST
 		var o := outage(w, int(d.id))
@@ -188,12 +209,12 @@ static func daily(w: Dictionary) -> void:
 		if w.stats.tokens >= 1e12:
 			Progress.award(w, "tokens")
 
-static func _fail(w: Dictionary, d: Dictionary) -> void:
+static func _fail(w: Dictionary, d: Dictionary, why := "") -> void:
 	var pool := []
 	for k in Ai.CAUSES:
-		for i in ({"update": 3, "overload": 4 if d.load > 0.9 else 1, "network": 2, "disk": 1}.get(k, 1 if Infra.cards(w) > 0 else 0)):
+		for i in ({"attack": 0, "update": 3, "overload": 4 if d.load > 0.9 else 1, "network": 2, "disk": 1}.get(k, 1 if Infra.cards(w) > 0 else 0)):
 			pool.append(k)
-	var cause: String = R.pick(w, pool)
+	var cause: String = R.pick(w, pool) if why == "" else why
 	var o := {"id": World.id(w), "dep": d.id, "name": d.name, "cause": cause, "day": w.day, "share": R.between(w, 0.3, 0.95), "left": ceilf(Ai.CAUSES[cause].days * R.between(w, 0.7, 1.6) * (1.6 - Staff.eff(w, "infra")) * (1.0 - 0.3 * Centre.watch(w))), "lost": 0.0, "state": "open", "tried": [], "ended": 0, "fix": ""}
 	w.outages.append(o)
 	if w.outages.size() > 80:

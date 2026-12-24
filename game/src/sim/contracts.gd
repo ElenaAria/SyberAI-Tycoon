@@ -111,15 +111,22 @@ static func bid(w: Dictionary, id: int, ask := 1.0) -> String:
 	World.news(w, "contracts", "{client} signed a contract worth {value}.", {"client": c.client, "value": T.money(c.value)})
 	return ""
 
+## The part of the software team's time that contracts get.
+static func share(w: Dictionary) -> float:
+	var n := active(w).size()
+	if n == 0:
+		return 0.0
+	return minf(0.6, 0.35 * n) if w.products.any(func(p): return p.stage == "building") else 0.85
+
 static func work(w: Dictionary, hands: float) -> void:
 	var list := active(w)
 	if list.is_empty():
 		return
 	list.sort_custom(func(a, b): return int(a.due) < int(b.due))
 	for i in list.size():
-		var share: float = 0.6 if i == 0 and list.size() > 1 else (0.4 / (list.size() - 1) if list.size() > 1 else 1.0)
+		var part: float = 0.6 if i == 0 and list.size() > 1 else (0.4 / (list.size() - 1) if list.size() > 1 else 1.0)
 		var c: Dictionary = list[i]
-		c.work_done += hands * share
+		c.work_done += hands * part + Tasks.extra(w, "contract", int(c.id))
 		if c.work_done >= c.work:
 			_deliver(w, c)
 

@@ -118,7 +118,7 @@ func _play() -> void:
 		var now := Time.get_ticks_msec()
 		worst = maxf(worst, now - last)
 		last = now
-	ok(int(Game.w.day) - day > 45, "days pass: %d in nine seconds" % (int(Game.w.day) - day))
+	ok(int(Game.w.day) - day > 20, "days pass: %d in nine seconds" % (int(Game.w.day) - day))
 	ok(worst < 120.0, "the picture stays smooth: the slowest frame took %d ms" % worst)
 	await _shot("play-3-running")
 	_key(KEY_SPACE)
@@ -144,14 +144,28 @@ func _play() -> void:
 	await _click("Independent test of Kivi 0.1 (%s)" % T.money(Models.test_cost(Game.w)))
 	ok(Models.latest_test(Game.w, int(Game.w.models[0].id)).kind == "independent", "a laboratory tests it")
 	await _click("AI marketplace")
+	# another version for a moment: the choice opens inside the form, and the form comes back as it was
+	var other: Dictionary = Game.w.models[0].duplicate(true)
+	other.id = 999999
+	other.version = "0.9"
+	other.capability += 6.0
+	for k in other.skills: other.skills[k] += 6.0
+	Game.w.models.append(other)
 	await _click("New offer")
 	await _type(0, "Kivi API")
+	await _click(_begins("Kivi 0.9"))
+	await _click("Other versions: 1")
+	await _shot("play-5-choice")
+	await _click("Use")
+	ok(_begins("Kivi 0.1") != "" and _all(_root(), []).any(func(n): return n is LineEdit and n.text == "Kivi API"), "an older version is chosen, and the name is still in the form")
+	Game.w.models.erase(other)
 	await _click("Start building")
-	ok(Game.w.products.size() == 1 and Game.w.products[0].name == "Kivi API", "an offer is made")
+	ok(Game.w.products.size() == 1 and Game.w.products[0].name == "Kivi API" and int(Game.w.products[0].model) == int(Game.w.models[0].id), "an offer is made")
 	await _pass(func(): return Game.w.products[0].stage == "live" and Game.w.products[0].customers > 20.0)
 	await _click("AI marketplace")
 	ok(Products.mrr(Game.w) > 0.0 and Game.w.deployments.size() == 1, "customers pay, and the model has its service")
 	await _shot("play-5-market")
+	await _business()
 	await _click("Deployment centre")
 	var tier: String = Game.w.deployments[0].speed
 	ok(tier == "balanced", "the service runs with ordinary settings")
@@ -340,6 +354,76 @@ func _upstairs() -> void:
 	for i in 25: await get_tree().process_frame
 	ok(v.level == 0 and not v.building.roofed, "Page Down goes back to the ground floor")
 
+## Tasks, marketing, a chip, a start-up, the stock exchange and a difficult decision, all with the mouse.
+## The company is made larger for it and put back afterwards.
+func _business() -> void:
+	var keep: Dictionary = Game.w.duplicate(true)
+	var w := Game.w
+	w.co.stage = 4
+	w.co.reputation = 80.0
+	w.fin.cash += 5e8
+	w.fin.paid_in += 5e8
+	for d in w.depts:
+		w.depts[d].open = true
+	for r in ["scientist", "scientist", "scientist", "marketer", "marketer", "infra_engineer", "infra_engineer"]:
+		w.staff.append(Staff.make_person(w, r, 2))
+	Staff.recount(w)
+	if w.rnd.active == "":
+		w.rnd.active = C.TOPICS.keys().filter(func(k): return Rnd.available(w, k))[0]
+	World.tick(w)
+	await _click("Task board")
+	await _click("The best three")
+	ok(w.staff.filter(func(e): return e.has("task")).size() == 3, "three people have a task")
+	await _shot("play-b1")
+	await _click("Back to their departments")
+	ok(w.staff.filter(func(e): return e.has("task")).is_empty(), "and are called back")
+	await _click("Marketing")
+	await _click("Start the campaign")
+	ok(Promo.of(w).ads.size() == 1, "a campaign runs")
+	await _click(_begins("Plan the evening"))
+	ok(not Promo.of(w).show.is_empty(), "an evening is planned")
+	while not Promo.of(w).show.is_empty():
+		World.tick(w)
+	w.crisis.open = {}
+	await _frames(40)
+	ok(app._overlay != null and Promo.of(w).shows.size() == 1, "the next morning tells how it went")
+	await _shot("play-b2")
+	await _click("Got it")
+	ok(app._overlay == null, "and is closed")
+	await _click("Chip laboratory")
+	await _click("Start the design")
+	ok(Chips.of(w).project.get("state", "") == "design", "a chip is designed")
+	Startups.of(w).list.clear()
+	Startups.appear(w, ["team"])
+	await _click("Competitors")
+	await _click("Start-ups for sale")
+	await _click("Bid")
+	ok(Startups.of(w).list[0].bid.get("who", "") == "you", "a bid for a start-up")
+	Stock.of(w).state = "open"
+	Stock.of(w).until = int(w.day) + 60
+	await _click("Investors")
+	await _click("Stock exchange")
+	await _click("Ring the bell")
+	await _click("Ring the bell") # the question whether it is meant
+	ok(Stock.listed(w) or int(Stock.of(w).wait) > 0, "the exchange has answered")
+	await _frames(10)
+	await _shot("play-b3")
+	Crisis.start(w, "flu")
+	Game.changed.emit()
+	await _frames(40)
+	ok(app._overlay != null, "a decision has to be taken")
+	await _shot("play-b4")
+	await _click("Tea, soup and a doctor")
+	ok(Crisis.of(w).open.is_empty() and app._overlay == null, "it is taken")
+	await _click("Money and control")
+	ok(not app._nav.finance.is_visible_in_tree(), "a group of the menu folds up")
+	await _click("Money and control")
+	ok(app._nav.finance.is_visible_in_tree(), "and opens again")
+	for k in keep: w[k] = keep[k]
+	Era.use(w)
+	Game.act(Game.save())
+	app.redraw()
+
 ## Buys an empty site, builds a hall, power and cooling on it, and sends a technician there.
 ## The company is made larger for it and put back afterwards.
 func _data_centre() -> void:
@@ -371,6 +455,7 @@ func _data_centre() -> void:
 	_key(KEY_HOME)
 	for i in 30: await get_tree().process_frame
 	await _click("Blueprints")
+	await _click("Technology")
 	for x in [["dc16", Vector2(31, 29.5)], ["power1", Vector2(22.5, 35.5)], ["cool1", Vector2(39, 30.5)]]:
 		await _card(Build.BLUEPRINTS[x[0]].name)
 		await _at(_screen(x[1]))
@@ -510,6 +595,13 @@ func _click(text: String) -> void:
 			await _frames(3)
 			return
 	ok(false, "no button to click: " + text)
+
+## The whole text of the button in front that begins like this.
+func _begins(text: String) -> String:
+	for n in _all(_root(), []):
+		if n is Button and n.text.begins_with(text):
+			return n.text
+	return ""
 
 func _type(index: int, text: String) -> void:
 	var fields := _all(_root(), []).filter(func(n): return n is LineEdit)

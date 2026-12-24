@@ -277,9 +277,22 @@ static func _sites(app: App, w: Dictionary) -> Array:
 	out.append(Ui.row([Ui.strong("Build in", {}, 14), pick, Ui.grow(Ui.soft("Energy there costs {n} of the usual price.", {"n": T.pct(C.REGIONS[f.region].energy)}, 13), 2.0)]))
 	for k in Ai.SITES:
 		var s: Dictionary = Ai.SITES[k]
+		if s.has("climate"):
+			if not s.regions.has(f.region) or not Era.open(s):
+				continue
+			out.append(_special(app, w, k, s, f.region))
+			continue
 		out.append(Ui.row([Ui.col([Ui.strong(s.name, {}, 14), Ui.soft("{n} cards, ready in {days} days, {month} a month. The grid operator has to agree to {kw} kW. {steady} fewer failures.", {"n": T.num(s.slots), "days": int(s.days), "month": T.money(s.month), "kw": T.num(s.kw), "steady": T.pct(s.steady)}, 13) if int(s.slots) > 0 else Ui.soft("{text} Ready in {days} days, {month} a month. The grid operator has to agree to {kw} kW.", {"text": "=" + s.text, "days": int(s.days), "month": T.money(s.month), "kw": T.num(s.kw)}, 13)], 0),
 			Ui.disabled(Ui.button("Build ({cost})", func(): Game.act(Infra.build_site(w, k, f.region), "The building work has started."), "", {"cost": T.money(s.price * w.cfg.costs)}), "Your company isn't at the stage for that building yet." if int(s.stage) > int(w.co.stage) else "") if int(s.stage) > int(w.co.stage) or Energy.booked(w, f.region, true) >= Energy.promised(w, f.region) + s.kw else Ui.button("Agreement first", func(): Volt.agree(app, w, f.region, s.kw))]))
 	return out
+
+## A place where nobody else builds.
+static func _special(app: App, w: Dictionary, k: String, s: Dictionary, region: String) -> Control:
+	var c: Dictionary = Energy.CLIMATE[s.climate]
+	var early: bool = int(s.stage) > int(w.co.stage)
+	var facts := Ui.flow([Ui.chip("{n} on average", Ui.SERIES[1], {"n": T.degrees(c.mean)}), Ui.chip("{n} hours of sun", Ui.AMBER, {"n": T.dec(c.sun)}), Ui.chip("Repairs {n} as fast", Ui.SOFT, {"n": T.pct(s.reach)}), Ui.chip("Machines age {n} as fast", Ui.SOFT, {"n": T.pct(c.wear)})], 6)
+	return Ui.panel([Ui.row([Ui.grow(Ui.col([Ui.strong(s.name, {}, 15), Ui.soft(s.text, {}, 13), Ui.soft("{n} cards, ready in {days} days, {month} a month. The grid operator has to agree to {kw} kW.", {"n": T.num(s.slots), "days": int(s.days), "month": T.money(s.month), "kw": T.num(s.kw)}, 13), facts], 4), 2.4),
+		Ui.disabled(Ui.button("Build ({cost})", func(): Game.act(Infra.build_site(w, k, region), "The building work has started."), "", {"cost": T.money(s.price * w.cfg.costs)}), "Your company isn't at the stage for that building yet." if early else "") if early or Energy.booked(w, region, true) >= Energy.promised(w, region) + s.kw else Ui.button("Agreement first", func(): Volt.agree(app, w, region, s.kw))], 14)], 12, 6, Ui.RAISED)
 
 # ---------- datasets ----------
 

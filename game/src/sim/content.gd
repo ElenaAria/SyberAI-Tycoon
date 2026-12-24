@@ -6,13 +6,14 @@ extends RefCounted
 
 const CURRENCY := "cr" # fictional credits: never real money
 
+## chase: how hard rivals try once the company is a threat to them;
 ## start: how much easier a small company finds customers (halved once it earns EARLY a month);
 ## grace: days the bank waits for a company in the red; rescues: how often a fund saves it.
 const DIFFICULTY := {
-	"relaxed": {"name": "Relaxed", "cash": 2500000.0, "rival": 0.85, "costs": 0.85, "start": 11.0, "grace": 365, "rescues": 99, "text": "For looking around: much money, curious customers, slower rivals. A company in trouble is always saved."},
-	"standard": {"name": "Standard", "cash": 1500000.0, "rival": 1.0, "costs": 1.0, "start": 7.0, "grace": 180, "rescues": 1, "text": "One good product carries a small team. A company in trouble is saved once."},
-	"tough": {"name": "Tough", "cash": 1000000.0, "rival": 1.0, "costs": 1.0, "start": 1.0, "grace": 90, "rescues": 0, "text": "Without contracts, investors and several products the money runs out."},
-	"expert": {"name": "Expert", "cash": 700000.0, "rival": 1.12, "costs": 1.1, "start": 1.0, "grace": 90, "rescues": 0, "text": "Little money, high costs, fast rivals. Every month counts."},
+	"relaxed": {"name": "Relaxed", "cash": 2500000.0, "rival": 0.85, "costs": 0.85, "start": 11.0, "grace": 365, "rescues": 99, "chase": 0.4, "text": "For looking around: much money, curious customers, slower rivals. A company in trouble is always saved."},
+	"standard": {"name": "Standard", "cash": 1500000.0, "rival": 1.0, "costs": 1.0, "start": 7.0, "grace": 180, "rescues": 1, "chase": 1.0, "text": "One good product carries a small team. A company in trouble is saved once."},
+	"tough": {"name": "Tough", "cash": 1000000.0, "rival": 1.0, "costs": 1.0, "start": 1.0, "grace": 90, "rescues": 0, "chase": 1.1, "text": "Without contracts, investors and several products the money runs out."},
+	"expert": {"name": "Expert", "cash": 700000.0, "rival": 1.12, "costs": 1.1, "start": 1.0, "grace": 90, "rescues": 0, "chase": 1.3, "text": "Little money, high costs, fast rivals. Every month counts."},
 }
 const EARLY := 35000.0
 const EVENT_LEVEL := {"calm": 0.5, "normal": 1.0, "volatile": 1.7}
@@ -164,7 +165,7 @@ const DATA_SCALE := {"nano": 0.25, "small": 1.0, "medium": 3.0, "large": 14.0, "
 
 ## cu: computing units; vram: GB; bw: memory bandwidth in GB/s; power: energy a month; upkeep: maintenance a month;
 ## fail: chance to break down in a month; train, serve: how well it does each kind of work
-const GPUS := {
+static var GPUS := { # the company's own chips join them: see Chips.use()
 	"k1": {"year": 2021.3, "name": "Kestrel K1", "type": "gpu", "cu": 1.0, "vram": 16.0, "bw": 450.0, "watts": 220.0, "price": 9000.0, "power": 45.0, "upkeep": 10.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 0},
 	"k2": {"year": 2023.0, "name": "Kestrel K2", "type": "gpu", "cu": 2.0, "vram": 24.0, "bw": 720.0, "watts": 400.0, "price": 16800.0, "power": 74.0, "upkeep": 16.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 1},
 	"k4": {"year": 2025.0, "name": "Kestrel K4", "type": "gpu", "cu": 4.0, "vram": 48.0, "bw": 1200.0, "watts": 700.0, "price": 31000.0, "power": 130.0, "upkeep": 28.0, "fail": 0.009, "train": 1.0, "serve": 1.0, "stage": 2},
@@ -255,6 +256,11 @@ const RIVALS := [
 	{"id": "kodama", "name": "Kodama Works", "color": "f2a600", "founded": 2008, "strategy": "niche", "staff": 140, "cash": 55e6, "cap": 35.0, "rep": 50.0, "gpu": 640.0, "price": 1.05, "focus": ["coding", "robotics", "industry"], "about": "Robots and developer tools, nothing else."},
 	{"id": "paperlane", "name": "Paperlane", "color": "257de0", "founded": 2023, "strategy": "fast", "staff": 48, "cash": 14e6, "cap": 25.0, "rep": 28.0, "gpu": 160.0, "price": 0.85, "focus": ["education", "general", "data"], "about": "A young company that copies fast and moves faster."},
 ]
+## Corporations from other trades. They come when somebody has shown that the business is worth it: see Rivals.alarm().
+const GIANTS := [
+	{"id": "vastora", "name": "Vastora", "color": "c9a227", "founded": 1979, "strategy": "enterprise", "staff": 1500, "cash": 900e6, "cap": 45.0, "rep": 66.0, "gpu": 5000.0, "price": 0.85, "alarm": 0.5, "focus": ["general", "coding", "enterprise", "data"], "about": "Shops, ships and telephones in forty countries. It buys its way into every market that looks worth taking."},
+	{"id": "nordhelm", "name": "Nordhelm Cloud", "color": "7fa6c9", "founded": 1988, "strategy": "frontier", "staff": 2200, "cash": 1600e6, "cap": 47.0, "rep": 72.0, "gpu": 9000.0, "price": 0.9, "alarm": 0.8, "focus": ["enterprise", "coding", "research", "industry", "general"], "about": "Runs a tenth of the world's servers, and wants to run its models as well."},
+]
 const STRATEGY := {
 	"frontier": {"name": "Capability first", "research": 1.25, "market": 0.9, "expand": 0.6},
 	"enterprise": {"name": "Enterprise trust", "research": 0.9, "market": 1.1, "expand": 0.5},
@@ -328,6 +334,16 @@ const ACHIEVEMENTS := {
 	"tokens": {"name": "A trillion words", "text": "Serve one trillion simulated tokens."},
 	"power": {"name": "A park of our own", "text": "Open a solar or wind park."},
 	"own_power": {"name": "Off the grid", "text": "Run the whole company on your own electricity for a day."},
+	"landlord": {"name": "Landlord", "text": "Let racks or computing to a first tenant."},
+	"fortress": {"name": "Fortress", "text": "Bring a data centre to the highest certificate."},
+	"listed": {"name": "The bell rings", "text": "Bring the company to the stock exchange."},
+	"startup": {"name": "Two become one", "text": "Buy a start-up."},
+	"stage": {"name": "One more thing", "text": "Show a product on a stage."},
+	"silicon": {"name": "Sand and patience", "text": "Finish a chip of your own."},
+	"extreme": {"name": "Where nobody else builds", "text": "Open a data centre in the ice, the desert, a mine or the sea."},
+	"cable": {"name": "Under the sea", "text": "Lay a cable of your own between two regions."},
+	"wall": {"name": "Not today", "text": "Stop ten attacks on your services."},
+	"mechanic": {"name": "A hundred repairs", "text": "Repair a hundred machines."},
 	"cool_head": {"name": "Cool head", "text": "Keep every server room below 25 degrees with 200 graphics cards."},
 	"academy": {"name": "Never stop learning", "text": "Send a whole department to a course."},
 	"builder": {"name": "First brick", "text": "Finish building work of your own."},

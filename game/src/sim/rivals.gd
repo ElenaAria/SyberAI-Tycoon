@@ -35,7 +35,34 @@ static func _part(d: Dictionary) -> float:
 
 ## The best model a rival can have in its time. Whoever is far ahead shows the others the way.
 static func roof(w: Dictionary, d: Dictionary) -> float:
-	return maxf(Era.ceiling, Rnd.best_capability(w) * 0.93) * (0.78 + 0.22 * d.cap / 46.0)
+	var near: float = 0.93 + 0.12 * alarm(w) * (1.0 if d.cap >= 41.0 else 0.45)
+	return maxf(Era.ceiling, Rnd.best_capability(w) * near) * (0.78 + 0.22 * d.cap / 46.0)
+
+## How much the player's company frightens the others: 0 for a small one, 1 and more for the one to beat.
+## It follows from the share of the world's revenue and the lead in capability, and moves slowly.
+static func alarm(w: Dictionary) -> float:
+	return w.co.get("alarm", 0.0) if w.has("co") else 0.0 # while a world is being made
+
+static func alarm_goal(w: Dictionary) -> float:
+	var known := smoothstep(C.EARLY * 3.0, C.EARLY * 20.0, Products.mrr(w))
+	var lead: float = maxf(0.0, Rnd.best_capability(w) - Market.best_rival_capability(w)) / 24.0
+	return clampf(Market.player_share(w) * 4.5 + lead, 0.0, 1.0) * known * World.level(w, "chase")
+
+## A corporation from another trade enters the player's markets.
+static func enter(w: Dictionary, d: Dictionary) -> void:
+	var part: float = maxf(0.02, minf(1.0, _part(d) if Era.start < Era.LAST and Era.year < Era.start + 1.0 else Market.world_income(w) / 4e8))
+	var r := {"id": d.id, "name": d.name, "alive": true, "cash": maxf(d.cash * part, w.fin.cash * 1.5), "staff": maxf(120.0, d.staff * part), "gpu": maxf(60.0, d.gpu * part), "cap": roof(w, d) * 0.97, "rep": d.rep,
+		"progress": 0.4, "version": 1, "products": {}, "valuation": 0.0, "history": [], "log": [], "mood": 1.0}
+	for p in Products.live(w):
+		r.products[p.segment] = {"price": d.price, "customers": 0.0, "since": w.day}
+	for s in d.focus:
+		if r.products.size() < 4 and Era.open(C.SEGMENTS[s]):
+			r.products[s] = {"price": d.price, "customers": 0.0, "since": w.day}
+	equip(w, r)
+	r.valuation = Invest.value_of(0.0, 0.0, r.cash, r.cap, r.staff)
+	w.rivals.append(r)
+	_say(w, r, "{rival} wants its part of this business too, and enters your markets with {cash}.", {"cash": T.money(r.cash)})
+	World.timeline(w, "A giant enters the business: {rival}.", {"rival": d.name})
 
 ## A rival that is founded while the player's company already exists.
 static func arrive(w: Dictionary, d: Dictionary) -> void:
@@ -51,7 +78,7 @@ static func arrive(w: Dictionary, d: Dictionary) -> void:
 	World.timeline(w, "A new rival was founded: {rival}.", {"rival": d.name})
 
 static func daily(w: Dictionary) -> void:
-	if Era.start >= Era.LAST or w.rivals.size() == C.RIVALS.size():
+	if Era.start >= Era.LAST or w.rivals.size() >= C.RIVALS.size() and C.RIVALS.all(func(d): return not find(w, d.id).is_empty()):
 		return
 	for d in C.RIVALS:
 		if Era.year >= d.founded + (d.id.length() * 5 % 12) / 12.0 and find(w, d.id).is_empty():
@@ -100,6 +127,14 @@ static func claimed(r: Dictionary, dim: String) -> float:
 	var m: Dictionary = r.models[-1]
 	return Models.score(m.skills[dim] + (0.0 if m.tested else m.gloss))
 
+## How strongly all rivals together pull at customers, over all their markets.
+static func rival_weight_of(w: Dictionary) -> float:
+	var s := 0.0
+	for r in w.rivals:
+		for seg in r.products:
+			s += Market.rival_weight(w, r, seg) if r.alive else 0.0
+	return s
+
 static func best_score(w: Dictionary, dim: String) -> float:
 	var b := 0.0
 	for r in w.rivals:
@@ -136,7 +171,7 @@ static func technology(cap: float) -> float:
 	return clampf(1.0 + (cap - 12.0) / 9.5, 1.0, 10.0)
 
 static func info(id: String) -> Dictionary:
-	for d in C.RIVALS:
+	for d in C.RIVALS + C.GIANTS:
 		if d.id == id:
 			return d
 	return {}
@@ -160,6 +195,7 @@ static func _say(w: Dictionary, r: Dictionary, text: String, vars: Dictionary, l
 
 ## Research runs every week; a finished cycle becomes a new model.
 static func weekly(w: Dictionary) -> void:
+	var fear := alarm(w)
 	for r in w.rivals:
 		if not r.alive:
 			continue
@@ -167,11 +203,11 @@ static func weekly(w: Dictionary) -> void:
 		if int(w.day) >= int(r.push_until):
 			r.push = 1.0
 		r.spent += costs(w, r) / 4.3 * 0.45
-		var pace: float = 0.027 * st.research * r.talent * w.cfg.rival * (0.65 + minf(0.6, r.gpu / 9000.0) + minf(0.35, r.staff / 2600.0)) * R.between(w, 0.6, 1.4) * World.mod(w, "science")
+		var pace: float = 0.027 * st.research * r.talent * w.cfg.rival * (0.65 + minf(0.6, r.gpu / 9000.0) + minf(0.35, r.staff / 2600.0)) * R.between(w, 0.6, 1.4) * World.mod(w, "science") * (1.0 + 0.9 * fear)
 		r.progress += pace
 		if r.progress >= 1.0:
 			r.progress -= 1.0
-			var lead := Market.best_rival_capability(w)
+			var lead := maxf(Market.best_rival_capability(w), Rnd.best_capability(w) * (0.9 + 0.14 * fear) if fear > 0.0 else 0.0)
 			# leaders push the limit slowly; followers catch up faster
 			var step: float = (2.6 + (lead - r.cap) * 0.16) * st.research * R.between(w, 0.7, 1.35) * clampf((132.0 - r.cap) / 80.0, 0.12, 1.0)
 			if Era.start < Era.LAST: # nobody is far ahead of the time
@@ -184,6 +220,13 @@ static func weekly(w: Dictionary) -> void:
 			_say(w, r, "{rival} released {model} {version} with a capability of {cap}.", {"model": r.models[-1].name, "version": r.models[-1].version, "cap": roundi(r.cap)}, step > 1.4)
 
 static func monthly(w: Dictionary) -> void:
+	w.co["alarm"] = lerpf(alarm(w), alarm_goal(w), 0.2)
+	var fear := alarm(w)
+	for d in C.GIANTS:
+		if fear >= d.alarm and find(w, d.id).is_empty() and w.rivals.all(func(r): return not r.id in ["vastora", "nordhelm"] or r.history.size() >= 18):
+			enter(w, d)
+			break
+	_tempt(w, fear)
 	for r in w.rivals:
 		if not r.alive:
 			continue
@@ -196,7 +239,7 @@ static func monthly(w: Dictionary) -> void:
 		var months: float = 99.0 if profit >= 0.0 else r.cash / -profit
 		# grow with the money there is, shrink before it runs out
 		if months > 14.0:
-			var g: float = clampf(0.012 + maxf(0.0, profit) / maxf(1.0, cost) * 0.05, 0.0, 0.05) * R.between(w, 0.5, 1.5)
+			var g: float = (clampf(0.012 + maxf(0.0, profit) / maxf(1.0, cost) * 0.05, 0.0, 0.05) + 0.02 * fear) * R.between(w, 0.5, 1.5)
 			r.staff *= 1.0 + g
 			var buy: float = maxf(0.0, r.cash) * 0.02 * st.research / (9000.0 * World.mod(w, "gpu"))
 			r.gpu += buy
@@ -220,6 +263,11 @@ static func monthly(w: Dictionary) -> void:
 				var amount: float = cost * R.between(w, 8.0, 14.0)
 				r.cash += amount
 				_say(w, r, "{rival} raised {amount} from investors.", {"amount": T.money(amount)})
+		# investors want somebody to stop the player
+		if fear > 0.25 and R.chance(w, 0.1 * fear) and r.cap > Market.best_rival_capability(w) * 0.75:
+			var amount: float = cost * R.between(w, 10.0, 18.0)
+			r.cash += amount
+			_say(w, r, "{rival} raised {amount} from investors.", {"amount": T.money(amount)}, false)
 		if r.cash < -cost * 3.0:
 			_close(w, r)
 			continue
@@ -232,6 +280,20 @@ static func monthly(w: Dictionary) -> void:
 		r.history.append({"day": w.day, "income": income, "cap": r.cap, "valuation": r.valuation, "staff": r.staff, "gpu": r.gpu, "share": income / maxf(1.0, Market.world_income(w)), "rep": r.rep})
 		if r.history.size() > 120:
 			r.history.pop_front()
+
+## A rival offers one of the company's best people more pay: see Staff.offer_ends().
+static func _tempt(w: Dictionary, fear: float) -> void:
+	if fear < 0.25 or not R.chance(w, 0.3 * fear):
+		return
+	var rich: Array = w.rivals.filter(func(r): return r.alive and r.cash > costs(w, r) * 6.0)
+	var team: Array = w.staff.filter(func(e): return e.role != "ceo" and not e.has("offer"))
+	if rich.is_empty() or team.size() < 6:
+		return
+	team.sort_custom(func(a, b): return Staff.main_skill(a) > Staff.main_skill(b))
+	var e: Dictionary = team[R.integer(w, 0, mini(5, team.size() - 1))]
+	var r: Dictionary = R.pick(w, rich)
+	e["offer"] = {"rival": r.id, "pay": roundf(e.salary * R.between(w, 1.15, 1.35) / 10.0) * 10.0, "until": int(w.day) + 30}
+	World.news(w, "alert", "{rival} offers {name} {pay} a month. Match it within 30 days, or {name} may go.", {"rival": r.name, "name": e.name, "pay": T.money(e.offer.pay)})
 
 ## Loses customers: cut the price. Leads by far: ask for more.
 static func _prices(w: Dictionary, r: Dictionary, d: Dictionary, st: Dictionary) -> void:
@@ -250,7 +312,7 @@ static func _prices(w: Dictionary, r: Dictionary, d: Dictionary, st: Dictionary)
 
 ## The player takes customers, or suddenly has the better model: each rival answers in its own way.
 static func _answer(w: Dictionary, r: Dictionary, d: Dictionary) -> void:
-	if int(w.day) - int(r.answered) < 150:
+	if int(w.day) - int(r.answered) < lerpf(150.0, 70.0, minf(1.0, alarm(w))):
 		return
 	var product := {}
 	var threat := 0.0

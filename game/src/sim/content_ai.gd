@@ -34,6 +34,11 @@ const SITES := {
 	"hall": {"name": "Machine hall", "slots": 288, "kw": 500.0, "price": 620000.0, "month": 13000.0, "days": 45, "power": 1.0, "steady": 0.15, "stage": 2},
 	"centre": {"name": "Data centre", "slots": 1536, "kw": 2500.0, "price": 3400000.0, "month": 62000.0, "days": 90, "power": 0.85, "steady": 0.35, "stage": 3},
 	"campus": {"name": "Data centre campus", "slots": 12288, "kw": 15000.0, "price": 24000000.0, "month": 420000.0, "days": 160, "power": 0.72, "steady": 0.55, "stage": 4},
+	# --- places where nobody else builds. shape: the building; climate: see Energy.CLIMATE; reach: how fast technicians get anything done there
+	"mine": {"name": "Old salt mine", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 2700000.0, "month": 41000.0, "days": 130, "power": 1.0, "steady": 0.35, "stage": 3, "climate": "mine", "terrain": "mine", "reach": 0.8, "under": true, "regions": ["anatolia", "continental"], "text": "Two hundred metres under the ground it is 12 degrees all year. No storm, no thief and no sun gets there."},
+	"polar": {"name": "Arctic station", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 4900000.0, "month": 74000.0, "days": 170, "power": 1.0, "steady": 0.35, "stage": 3, "climate": "polar", "terrain": "snow", "reach": 0.65, "regions": ["continental", "atlantic", "pacific"], "text": "The air outside cools for nothing nearly all year. Technicians travel for days, and snow lies on every panel."},
+	"desert": {"name": "Desert station", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 4100000.0, "month": 52000.0, "days": 110, "power": 1.0, "steady": 0.35, "stage": 3, "climate": "desert", "terrain": "sand", "reach": 0.8, "year": 2009.0, "regions": ["anatolia", "atlantic", "southern"], "text": "Eight hours of full sun a day for panels, and land without end. Cooling is hard work, and sandstorms wear machines down."},
+	"deep": {"name": "Undersea vault", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 11500000.0, "month": 88000.0, "days": 260, "power": 1.0, "steady": 0.35, "stage": 4, "climate": "deep", "terrain": "sea", "reach": 0.3, "under": true, "year": 2018.0, "regions": ["continental", "atlantic", "pacific"], "text": "Cold water all around and no dust in the air: machines last twice as long. When something fails, a ship has to come."},
 }
 const CLOUD_GB_PER_CU := 12.0
 const RESERVED := {"rate": 0.64, "days": 365}
@@ -210,6 +215,7 @@ const CAUSES := {
 	"network": {"name": "A broken network line", "restart": 0.2, "days": 3.0},
 	"power": {"name": "A power cut", "restart": 0.15, "days": 3.0},
 	"cooling": {"name": "A cooling failure", "restart": 0.1, "days": 4.0},
+	"attack": {"name": "An attack with millions of false requests", "restart": 0.1, "days": 3.0},
 	"disk": {"name": "Damaged storage", "restart": 0.25, "days": 4.0},
 }
 const FIXES := {
@@ -219,4 +225,4 @@ const FIXES := {
 }
 const TOKENS_PER_REQUEST := 5000.0
 
-const FAMILIES := {"helion": "Corona", "brightwell": "Ledger", "openmeadow": "Clover", "quantara": "Axiom", "lumo": "Prism", "tidewater": "Current", "kodama": "Kite", "paperlane": "Origami"}
+const FAMILIES := {"helion": "Corona", "brightwell": "Ledger", "openmeadow": "Clover", "quantara": "Axiom", "lumo": "Prism", "tidewater": "Current", "kodama": "Kite", "paperlane": "Origami", "vastora": "Basalt", "nordhelm": "Fjord"}

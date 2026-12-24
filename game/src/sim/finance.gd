@@ -4,14 +4,14 @@ extends RefCounted
 ## profit and loss, cash flow and balance sheet always agree:
 ##   cash + equipment = loans + paid-in capital + retained earnings
 
-const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
+const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "cloud_sales": "Racks and computing let to tenants", "chip_sales": "Chips sold", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
 const COSTS := {
 	"payroll": "Payroll", "hiring": "Recruitment", "training": "Staff training", "rent": "Rent",
 	"cloud": "Cloud computing", "power": "Power and hardware upkeep", "hosting": "Hosting and API operations", "research": "Research", "models": "Model development", "data": "Data acquisition",
-	"marketing": "Marketing", "operations": "Software and operations", "penalties": "Penalties and incidents",
+	"marketing": "Marketing", "service": "Customer service and administration", "operations": "Software and operations", "penalties": "Penalties and incidents",
 	"interest": "Interest", "fees": "Fees", "tax": "Taxes",
 }
-const CAPITAL := {"equipment": "Equipment and building work", "equipment_sale": "Equipment sold", "loan_in": "Loans received", "loan_out": "Loans repaid", "equity_in": "Investments received"}
+const CAPITAL := {"equipment": "Equipment and building work", "equipment_sale": "Equipment sold", "loan_in": "Loans received", "loan_out": "Loans repaid", "equity_in": "Investments received", "dividends": "Dividends paid", "buyback": "Own shares bought back"}
 const BUDGET_CAT := {"research": "research", "data": "data", "marketing": "marketing"}
 const TAX_RATE := 0.2
 const BROKE := "The company ran out of money and closed."
@@ -28,9 +28,9 @@ static func post(w: Dictionary, cat: String, amount: float) -> void:
 	fin.cash += amount
 	fin.month[cat] = fin.month.get(cat, 0.0) + amount
 	fin.total[cat] = fin.total.get(cat, 0.0) + amount
-	if INCOME.has(cat) or COSTS.has(cat):
+	if INCOME.has(cat) or COSTS.has(cat) or cat == "dividends":
 		fin.retained += amount
-	elif cat == "equity_in":
+	elif cat in ["equity_in", "buyback"]:
 		fin.paid_in += amount
 
 ## Keeps a list of the single amounts worth remembering. The money itself moves through post().
@@ -158,6 +158,7 @@ static func run_rate(w: Dictionary) -> Dictionary:
 			var cat: String = BUDGET_CAT.get(d.id, "operations")
 			out[cat] = out.get(cat, 0.0) + Staff.funded(w, d.id)
 	out["hosting"] = Hosting.month_cost(w)
+	out["service"] = Products.mrr(w) * Products.service_share(w)
 	out["models"] = Models.budget_month(w)
 	out["research"] = out.get("research", 0.0) + Rnd.lab_month(w)
 	var interest := 0.0
@@ -167,7 +168,7 @@ static func run_rate(w: Dictionary) -> Dictionary:
 	var cost := 0.0
 	for k in out:
 		cost += out[k]
-	var income := Products.mrr(w) + Contracts.monthly(w) + Energy.month_income(w) + Infra.rented_month(w)
+	var income := Products.mrr(w) + Contracts.monthly(w) + Energy.month_income(w) + Infra.rented_month(w) + Cloud.month(w) + Net.income(w)
 	return {"by": out, "cost": cost, "income": income, "net": income - cost}
 
 ## Months the cash lasts at today's pace; 999 when the company earns more than it spends.
@@ -208,6 +209,7 @@ static func daily(w: Dictionary) -> void:
 	post(w, "power", -Infra.upkeep_month(w) / 30.0)
 	Energy.daily(w)
 	post(w, "compute_sales", Infra.rented_month(w) / 30.0)
+	post(w, "other_income", Net.income(w) / 30.0)
 	post(w, "hosting", -Hosting.month_cost(w) / 30.0)
 	var fin: Dictionary = w.fin
 	if fin.cash < 0.0:
@@ -226,7 +228,7 @@ static func daily(w: Dictionary) -> void:
 static func rescue_offer(w: Dictionary) -> float:
 	if w.co.over != BROKE or int(w.fin.get("rescued", 0)) >= int(World.level(w, "rescues")):
 		return 0.0
-	return snappedf(maxf(400000.0, maxf(0.0, -run_rate(w).net) * 9.0) - minf(0.0, w.fin.cash), 10000.0)
+	return ceilf((maxf(400000.0, maxf(0.0, -run_rate(w).net) * 9.0) - minf(0.0, w.fin.cash)) / 10000.0) * 10000.0
 
 static func rescue(w: Dictionary) -> String:
 	var sum := rescue_offer(w)
@@ -266,6 +268,7 @@ static func close_month(w: Dictionary) -> Dictionary:
 			fin.loans.erase(l)
 	var income := sum_of(fin.month, INCOME)
 	post(w, "fees", -income * 0.025 * (1.0 - 0.5 * Staff.eff(w, "finance")))
+	post(w, "service", -fin.month.get("product_sales", 0.0) * Products.service_share(w))
 	var deprec: float = fin.deprec
 	for a in fin.assets.duplicate():
 		var d: float = minf(a.net, a.monthly)
@@ -292,7 +295,7 @@ static func close_month(w: Dictionary) -> Dictionary:
 		"day": w.day, "label": World.month_label(int(w.day)), "lines": m.duplicate(), "depreciation": deprec,
 		"income": income, "costs": -(sum_of(m, COSTS)) + deprec, "profit": profit - tax,
 		"operating": sum_of(m, INCOME) + sum_of(m, COSTS), "investing": m.get("equipment", 0.0) + m.get("equipment_sale", 0.0),
-		"financing": m.get("loan_in", 0.0) + m.get("loan_out", 0.0) + m.get("equity_in", 0.0),
+		"financing": m.get("loan_in", 0.0) + m.get("loan_out", 0.0) + m.get("equity_in", 0.0) + m.get("dividends", 0.0) + m.get("buyback", 0.0),
 		"cash_open": fin.month_open, "cash": fin.cash, "equipment": equipment(w), "debt": debt(w),
 		"mrr": Products.mrr(w), "customers": Products.customers(w), "staff": w.staff.size(), "reputation": w.co.reputation,
 		"valuation": w.co.valuation, "share": Market.player_share(w), "capability": Rnd.best_capability(w), "churn": _churn(w), "budgets": {},

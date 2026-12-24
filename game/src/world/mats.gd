@@ -178,19 +178,27 @@ void fragment() {
 }")
 
 ## Grass, with the company's own land a little better kept.
-static func grass() -> ShaderMaterial:
-	return _shader("grass", "shader_type spatial;
+## The land, in the colours of its season or of a special place: two tones, and how much its grain shows.
+const LAND := {
+	"": [[0.30, 0.42, 0.24], [0.42, 0.53, 0.30], 0.22], "spring": [[0.33, 0.47, 0.25], [0.47, 0.60, 0.33], 0.22], "autumn": [[0.39, 0.40, 0.23], [0.55, 0.50, 0.28], 0.24],
+	"white": [[0.80, 0.85, 0.90], [0.94, 0.96, 0.98], 0.07], "snow": [[0.80, 0.86, 0.92], [0.95, 0.97, 0.99], 0.07], "sand": [[0.74, 0.60, 0.40], [0.87, 0.74, 0.52], 0.12],
+	"sea": [[0.17, 0.32, 0.36], [0.30, 0.45, 0.45], 0.16], "mine": [[0.30, 0.27, 0.25], [0.42, 0.38, 0.35], 0.26],
+}
+
+static func grass(kind := "") -> ShaderMaterial:
+	var x: Array = LAND.get(kind, LAND[""])
+	return _shader("grass" + kind, "shader_type spatial;
 //COMMON
 varying vec3 world;
 void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 p = world.xz;
 	float n = noise(p * 0.12) * 0.5 + noise(p * 0.7) * 0.3 + noise(p * 6.0) * 0.2;
-	vec3 c = mix(lin(vec3(0.30, 0.42, 0.24)), lin(vec3(0.42, 0.53, 0.30)), n);
-	c *= 0.86 + 0.22 * noise(p * vec2(34.0, 30.0)) + 0.05 * sin(p.x * 1.6);
+	vec3 c = mix(lin(vec3(DARK)), lin(vec3(LIGHT)), n);
+	c *= 1.0 - GRAIN * 0.6 + GRAIN * noise(p * vec2(34.0, 30.0)) + GRAIN * 0.22 * sin(p.x * 1.6);
 	ALBEDO = c * COLOR.rgb;
 	ROUGHNESS = 0.95;
-}")
+}".replace("DARK", "%f, %f, %f" % x[0]).replace("LIGHT", "%f, %f, %f" % x[1]).replace("GRAIN", "%f" % x[2]))
 
 ## Lines of the building grid, and which land belongs to the company.
 static func grid() -> ShaderMaterial:

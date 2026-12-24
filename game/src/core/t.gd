@@ -46,6 +46,10 @@ static func short(n: float, digits := 1) -> String:
 static func money(n: float) -> String:
 	return ("–" if n < 0.0 and roundf(n) != 0.0 else "") + short(absf(n), 2 if absf(n) >= 1e6 else 1) + " " + C.CURRENCY
 
+## A small amount to the hundredth: the price of a share.
+static func price(n: float) -> String:
+	return money(n) if absf(n) >= 1000.0 else dec(n, 2) + " " + C.CURRENCY
+
 static func num(n: float) -> String:
 	var s := str(int(roundf(absf(n))))
 	var out := ""

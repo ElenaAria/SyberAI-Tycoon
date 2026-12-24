@@ -49,6 +49,10 @@ static func uptime(w: Dictionary) -> float:
 	return 0.78 + 0.2 * Staff.eff(w, "infra")
 
 static func broken(w: Dictionary, kind: String) -> int:
+	return mini(int(w.infra.gpus.get(kind, 0)), worn(w, kind) + Ops.offline(w, kind))
+
+## Single cards that broke down, without those in a rack that waits for a repair.
+static func worn(w: Dictionary, kind: String) -> int:
 	return int(w.infra.broken.get(kind, 0))
 
 static func bays(w: Dictionary) -> int:
@@ -278,6 +282,8 @@ static func cu_cost(w: Dictionary) -> float:
 	return (cloud_month(w) + power_month(w) + wear) / maxf(1.0, capacity(w))
 
 static func gpu_price(w: Dictionary, kind: String) -> float:
+	if Chips.is_own(kind):
+		return 0.0 # paid at the factory
 	return C.GPUS[kind].price * Era.chips * World.mod(w, "gpu") * w.cfg.costs
 
 # ---------- what the player can do ----------
@@ -376,6 +382,8 @@ static func kit(w: Dictionary, kind: String, count: int) -> Dictionary:
 static func gpu_open(w: Dictionary, kind: String) -> String:
 	if not C.GPUS.has(kind):
 		return "Choose how many to buy."
+	if Chips.is_own(kind) and int(Chips.find(w, kind).get("stock", 0)) <= 0:
+		return "None are on the shelf. Order some in the chip laboratory."
 	if Era.year < C.GPUS[kind].get("year", 0.0):
 		return "That card isn't on the market yet."
 	if not Era.open(C.GPUS[kind]):
@@ -393,6 +401,8 @@ static func buy_gpus(w: Dictionary, kind: String, count: int) -> String:
 	var err := gpu_open(w, kind)
 	if err != "":
 		return err
+	if Chips.is_own(kind) and int(Chips.find(w, kind).stock) < count:
+		return "None are on the shelf. Order some in the chip laboratory."
 	if cards(w) + count > slots(w):
 		return "There's no free slot for more graphics cards. Build a GPU room first."
 	var cost := gpu_price(w, kind) * count
@@ -410,6 +420,8 @@ static func buy_gpus(w: Dictionary, kind: String, count: int) -> String:
 		_add_racks(w, int(more.racks))
 	if more.ram > 0.0:
 		_add_ram(w, more.ram)
+	if Chips.is_own(kind):
+		Chips.take(w, kind, count)
 	Fin.buy_asset(w, kind, cost, 36, count)
 	Fin.record(w, "equipment", -cost, "{n} × {thing} bought", {"n": count, "thing": "=" + C.GPUS[kind].name})
 	w.infra.gpus[kind] = int(w.infra.gpus.get(kind, 0)) + count
@@ -423,7 +435,7 @@ static func sell_gpus(w: Dictionary, kind: String, count: int) -> String:
 	var got := Fin.sell_asset(w, kind, count)
 	Fin.record(w, "equipment_sale", got, "{n} × {thing} sold", {"n": count, "thing": "=" + C.GPUS[kind].name})
 	w.infra.gpus[kind] = int(w.infra.gpus[kind]) - count
-	w.infra.broken[kind] = mini(broken(w, kind), int(w.infra.gpus[kind]))
+	w.infra.broken[kind] = mini(worn(w, kind), int(w.infra.gpus[kind]))
 	return ""
 
 ## Trades cards in for a better kind: the old ones are sold and the new ones take their bays.
@@ -539,6 +551,10 @@ static func build_site(w: Dictionary, kind: String, region: String) -> String:
 		return "Your company isn't at the stage for that building yet."
 	if not w.infra.regions.has(region):
 		return "Open an office in that region first."
+	if s.has("regions") and not s.regions.has(region):
+		return "There is no such place in that region."
+	if not Era.open(s):
+		return "Nobody can build there yet."
 	if w.infra.sites.any(func(x): return x.kind == kind and x.region == region):
 		return "There is already a building of that kind in that region."
 	# no grid operator connects a data centre without an agreement
@@ -557,17 +573,19 @@ static func build_site(w: Dictionary, kind: String, region: String) -> String:
 	return ""
 
 static func repair_cost(w: Dictionary, kind: String) -> float:
-	return gpu_price(w, kind) * 0.14 * broken(w, kind) * Centre.parts_price(w)
+	if Chips.is_own(kind):
+		return worn(w, kind) * Chips.unit_cost(w, Chips.find(w, kind)) * 0.3
+	return gpu_price(w, kind) * 0.14 * worn(w, kind) * Centre.parts_price(w)
 
 ## The infrastructure team repairs by itself, slowly; the maker does it at once for money.
 static func repair(w: Dictionary, kind: String) -> String:
-	if broken(w, kind) < 1:
+	if worn(w, kind) < 1:
 		return "Nothing of that kind is broken."
 	var cost := repair_cost(w, kind)
 	if not Fin.can_pay(w, cost):
 		return "There isn't enough cash for that."
 	Fin.post(w, "power", -cost)
-	Fin.record(w, "power", -cost, "{n} × {thing} repaired", {"n": broken(w, kind), "thing": "=" + C.GPUS[kind].name})
+	Fin.record(w, "power", -cost, "{n} × {thing} repaired", {"n": worn(w, kind), "thing": "=" + C.GPUS[kind].name})
 	w.infra.broken[kind] = 0
 	return ""
 
@@ -608,6 +626,8 @@ static func daily(w: Dictionary) -> void:
 		if not s.ready and int(w.day) >= int(s.due):
 			s.ready = true
 			Progress.award(w, "site")
+			if Ai.SITES[s.kind].has("climate"):
+				Progress.award(w, "extreme")
 			World.news(w, "company", "The new building is open: {thing}, {region}.", {"thing": "=" + Ai.SITES[s.kind].name, "region": "=" + C.REGIONS[s.region].name})
 			World.timeline(w, "The new building is open: {thing}, {region}.", {"thing": "=" + Ai.SITES[s.kind].name, "region": "=" + C.REGIONS[s.region].name})
 	for r in w.infra.reserved.duplicate():
@@ -628,24 +648,24 @@ static func steady(w: Dictionary) -> float:
 
 static func weekly(w: Dictionary) -> void:
 	var care := Staff.eff(w, "infra")
-	var hands: float = 0.7 + 3.0 * Staff.out(w, "infra") + 0.15 * Staff.out(w, "software") + Centre.hands(w) + care(w).hands
+	var hands: float = 0.7 + 3.0 * (Staff.out(w, "infra") + Tasks.extra(w, "repair")) + 0.15 * Staff.out(w, "software") + Centre.hands(w) + care(w).hands
 	# hot and overclocked cards fail more often; backup power keeps them steady
 	var heat := Energy.strain(w) * 0.9
 	var wear: float = Energy.mode(w).fail * care(w).fail
 	Energy.weekly(w)
 	for k in w.infra.gpus:
 		# last week's failures are repaired first, so a breakdown always costs at least some days
-		var fixed: int = mini(broken(w, k), ceili(hands)) if hands > 0.0 else 0
+		var fixed: int = mini(worn(w, k), ceili(hands)) if hands > 0.0 else 0
 		if fixed > 0:
 			hands -= fixed
-			w.infra.broken[k] = broken(w, k) - fixed
+			w.infra.broken[k] = worn(w, k) - fixed
 			Fin.post(w, "power", -gpu_price(w, k) * 0.05 * fixed * Centre.parts_price(w))
 		var works: int = int(w.infra.gpus[k]) - broken(w, k)
 		if works > 0:
 			var rate: float = works * C.GPUS[k].fail / 4.3 * (1.5 - care) * (1.0 - steady(w)) * (0.9 + heat) * wear
 			var n: int = mini(works, int(rate) + (1 if R.chance(w, rate - floorf(rate)) else 0))
 			if n > 0:
-				w.infra.broken[k] = broken(w, k) + n
+				w.infra.broken[k] = worn(w, k) + n
 				World.news(w, "infra", "{n} × {thing} broke down.", {"n": n, "thing": "=" + C.GPUS[k].name})
 	if w.infra.spot > 0.0 and int(w.day) >= int(w.infra.spot_out) and R.chance(w, 0.1):
 		w.infra.spot_out = int(w.day) + 7

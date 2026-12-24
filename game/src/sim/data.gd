@@ -129,7 +129,7 @@ static func busy(w: Dictionary, id: int) -> bool:
 
 ## Who can work on data: the data team, and others in their spare time.
 static func hands(w: Dictionary, soon := false) -> float:
-	return ((Staff.could(w, "data") if soon else Staff.out(w, "data")) + 0.3 * Staff.out(w, "ml") + 0.25 * Staff.out(w, "research") + 0.12 * Staff.out(w, "software")) * (1.0 + Rnd.effect(w, "label"))
+	return ((Staff.could(w, "data") if soon else Staff.out(w, "data")) + 0.3 * Staff.out(w, "ml") + 0.25 * Staff.out(w, "research") + 0.12 * Staff.out(w, "software") + Tasks.extra(w, "data")) * (1.0 + Rnd.effect(w, "label"))
 
 static func most_jobs(w: Dictionary) -> int:
 	return 1 + int(w.co.stage) + int(w.depts.data.count) / 3

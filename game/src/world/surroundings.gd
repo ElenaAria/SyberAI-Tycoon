@@ -10,6 +10,12 @@ var level := 0 # lamps above the floor in view stay off
 var _made := ""
 var _stuff: Node3D
 var _sky: ProceduralSkyMaterial
+var terrain := "" # "", snow, sand, sea or mine
+var season := "summer"
+var weather := "clear"
+var white := false # snow lies on the ground
+var drops := Sky3.new()
+var _dim := 0.0 # how much clouds take of the light, moving softly
 
 func _init() -> void:
 	sun = DirectionalLight3D.new()
@@ -23,6 +29,7 @@ func _init() -> void:
 	sun.light_angular_distance = 0.6
 	sun.light_specular = 0.12 # no blinding reflections from table tops
 	add_child(sun)
+	add_child(drops)
 	env = Environment.new()
 	_sky = ProceduralSkyMaterial.new()
 	_sky.sky_horizon_color = Color("c9dbe6")
@@ -70,18 +77,49 @@ func hour(h: float) -> void:
 	env.ambient_light_energy = lerpf(0.58, 0.34, night)
 	env.background_color = Color("a9bfae").lerp(Color("1b2638"), night)
 	env.fog_light_color = Color("bccfd2").lerp(Color("1b2638"), night)
+	# the sky of the day, and places without one
+	var grey: float = {"cloud": 0.35, "rain": 0.6, "storm": 0.85, "snow": 0.55, "sand": 0.55}.get(weather, 0.0)
+	_dim = move_toward(_dim, grey, 0.012)
+	sun.light_energy *= 1.0 - 0.72 * _dim
+	env.background_color = env.background_color.lerp(Color("c9a877") if weather == "sand" else Color("8b98a5"), _dim * 0.75 * (1.0 - night * 0.7))
+	env.fog_light_color = env.fog_light_color.lerp(Color("cfa86c") if weather == "sand" else Color("9aa7b2"), _dim * 0.8)
+	env.fog_density = 0.55 + 0.35 * _dim
+	env.fog_depth_begin = lerpf(130.0, 28.0 if weather == "sand" else 70.0, _dim)
+	env.fog_depth_end = lerpf(420.0, 170.0 if weather == "sand" else 300.0, _dim)
+	if terrain in ["sea", "mine"]:
+		night = 0.75
+		sun.light_energy = 0.6 if terrain == "sea" else 0.3
+		sun.light_color = Color("7fd3e8") if terrain == "sea" else Color("ffd9a8")
+		sun.rotation = Vector3(-deg_to_rad(76.0), deg_to_rad(-25.0), 0)
+		env.background_color = Color("0b3a4a") if terrain == "sea" else Color("0e0c0b")
+		env.fog_light_color = env.background_color.lightened(0.08)
+		env.fog_density = 1.0
+		env.fog_depth_begin = 45.0
+		env.fog_depth_end = 150.0 if terrain == "sea" else 120.0
+		env.ambient_light_color = Color("6fb9cf") if terrain == "sea" else Color("c9b49a")
+		env.ambient_light_energy = 0.68 if terrain == "sea" else 0.66
+	if drops.flash > 0.0:
+		env.ambient_light_energy += drops.flash * 2.2
 	for l in lights:
 		l.light_energy = night * 1.5
 		l.visible = night > 0.02 and int(l.get_meta("floor")) <= level
 
+## Season and weather of the day, for the building in view.
+func show_sky(kind: String, now: String, frost: bool, few := false) -> void:
+	weather = kind
+	drops.show_kind("deep" if terrain == "sea" else kind, few)
+	season = now
+	white = frost
+
 func show_land(c: Dictionary) -> void:
+	terrain = c.get("terrain", "")
 	var site := int(c.get("site", 0))
 	var out := {} # cells with panels, turbines and other things outside
 	for i in c.items:
 		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false):
 			for cell in Campus.cells_of(i.kind, i.x, i.z, 0, i.rot):
 				out[cell] = true
-	var key := str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys()))
+	var key := str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys())) + terrain + (season + str(white) if terrain == "" else "")
 	if key == _made:
 		return
 	_made = key
@@ -98,10 +136,14 @@ func show_land(c: Dictionary) -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(900, 900)
 	ground.mesh = plane
-	ground.material_override = Mats.grass()
+	ground.material_override = Mats.grass(terrain if terrain != "" else ("white" if white else {"spring": "spring", "autumn": "autumn"}.get(season, "")))
 	ground.position = Vector3(b.get_center().x, -0.03, b.get_center().y)
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stuff.add_child(ground)
+	if terrain in ["sea", "mine"]:
+		_buried(b, Campus.map(c))
+		_lamps(c)
+		return
 	var m := Mold.new()
 	m.look(0.95)
 	# pavement, road and its lines
@@ -156,7 +198,7 @@ func show_land(c: Dictionary) -> void:
 		var size := to - from
 		for y in [0.35, 0.75]:
 			m.box((from + to) / 2.0 + Vector3(0, y, 0), Vector3(maxf(0.05, absf(size.x)), 0.09, maxf(0.05, absf(size.z))), Color("8d735d"), 0.01)
-	if site == 0:
+	if site == 0 and terrain == "":
 		_neighbours(m, r, b, road_z)
 	else: # in the country, beside a power line
 		_pylons(m, b)
@@ -166,6 +208,71 @@ func show_land(c: Dictionary) -> void:
 	_trees(r, b, road_z, map.room.merged(out), px, gates)
 	_cars(r, px, road_z, cars, b)
 	_lamps(c)
+
+## Under the sea or the ground: no road, no trees. Rocks around, and what lives or lies there.
+func _buried(b: Rect2i, map: Dictionary) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 41
+	var m := Mold.new()
+	var box := Rect2()
+	for cell in map.room:
+		box = Rect2(cell.x, cell.z, 1, 1) if box.size == Vector2.ZERO else box.merge(Rect2(cell.x, cell.z, 1, 1))
+	var far := box.grow(7.0)
+	if terrain == "mine": # a hall cut out of salt
+		for k in 150:
+			var a := TAU * k / 150.0
+			var at := box.get_center() + Vector2(cos(a) * (box.size.x / 2.0 + 13.0 + r.randf() * 5.0), sin(a) * (box.size.y / 2.0 + 12.0 + r.randf() * 5.0))
+			var h := r.randf_range(4.0, 11.0) if sin(a) < 0.35 else r.randf_range(0.6, 1.8)
+			var c := Color("8d7f74").lerp(Color("c9b9a8"), r.randf())
+			m.look(0.9).box(Vector3(at.x, h / 2.0 - 0.4, at.y), Vector3(r.randf_range(3.0, 6.0), h, r.randf_range(3.0, 6.0)), c.darkened(r.randf() * 0.3), 0.5)
+		for k in 26: # crystals that catch the light
+			var a := r.randf() * TAU
+			var at := box.get_center() + Vector2(cos(a) * (box.size.x / 2.0 + 9.5), sin(a) * (box.size.y / 2.0 + 8.5))
+			for q in 3:
+				m.look(0.2, 0.1, 0.25).rod(Vector3(at.x, 0, at.y), Vector3(at.x + r.randf_range(-0.6, 0.6), r.randf_range(0.6, 1.7), at.y + r.randf_range(-0.6, 0.6)), 0.16, Color("f1dfe0"), 6, 0.02)
+		m.look(0.5, 0.6) # rails for the little train
+		for s in [-0.45, 0.45]:
+			m.box(Vector3(far.get_center().x, 0.06, far.end.y + s), Vector3(far.size.x + 20.0, 0.09, 0.08), Color("8a8f94"), 0.0)
+		for k in int(far.size.x / 1.1) + 18:
+			m.look(0.9).box(Vector3(far.position.x - 10.0 + k * 1.1, 0.02, far.end.y), Vector3(0.22, 0.06, 1.5), Color("5c4a3a"), 0.0)
+		for k in 6: # carts
+			var x := far.position.x + 6.0 + k * 2.4
+			m.look(0.6, 0.4).box(Vector3(x, 0.75, far.end.y), Vector3(1.9, 0.85, 1.15), Color("7c5a3c"), 0.06)
+			m.look(0.85).ball(Vector3(x, 1.15, far.end.y), Vector3(0.8, 0.4, 0.48), Color("e6dcd2"), 10)
+	else: # the ground of the sea
+		for k in 70:
+			var a := r.randf() * TAU
+			var d := r.randf_range(8.0, 46.0)
+			var at := box.get_center() + Vector2(cos(a) * (box.size.x / 2.0 + d), sin(a) * (box.size.y / 2.0 + d))
+			m.look(0.95).ball(Vector3(at.x, 0.1, at.y), Vector3(r.randf_range(0.6, 2.8), r.randf_range(0.4, 1.7), r.randf_range(0.6, 2.4)), Color("3c5a5c").lerp(Color("5d7470"), r.randf()), 9)
+		for k in 90: # corals and weed
+			var a := r.randf() * TAU
+			var d := r.randf_range(5.0, 34.0)
+			var at := box.get_center() + Vector2(cos(a) * (box.size.x / 2.0 + d), sin(a) * (box.size.y / 2.0 + d))
+			var c: Color = [Color("e06a5a"), Color("e8a35c"), Color("8f6bd0"), Color("4fae8a"), Color("3f8f6a")][r.randi() % 5]
+			for q in 4:
+				var to := Vector3(at.x + r.randf_range(-0.6, 0.6), r.randf_range(0.6, 2.2), at.y + r.randf_range(-0.6, 0.6))
+				m.look(0.7, 0.0, 0.06).rod(Vector3(at.x, 0, at.y), to, 0.09, c, 6, 0.03)
+		for k in 60: # fish in two shoals
+			var mid := Vector3(far.position.x + (6.0 if k % 2 else far.size.x - 8.0), 5.5 + (k % 2) * 2.0, far.position.y - 2.0 if k % 2 else far.end.y + 5.0)
+			var at := mid + Vector3(r.randfn() * 3.2, r.randfn() * 0.9, r.randfn() * 1.8)
+			var c := Color("ffb45a") if k % 2 else Color("c9e2ea")
+			m.look(0.35, 0.2, 0.1).ball(at, Vector3(0.28, 0.12, 0.06), c, 8)
+			m.quad([at + Vector3(-0.25, 0, 0), at + Vector3(-0.45, 0.14, 0), at + Vector3(-0.4, 0, 0), at + Vector3(-0.45, -0.14, 0)], [Vector3(0, 0, 1)], c)
+		m.look(0.35, 0.7) # the ribs that hold the water back
+		var ribs := maxi(3, int(far.size.x / 7.0))
+		for k in ribs + 1:
+			var x := far.position.x + far.size.x * k / ribs
+			var last := Vector3(x, 0, far.position.y)
+			for q in range(1, 13):
+				var t := PI * q / 12.0
+				var to := Vector3(x, sin(t) * 9.5, far.get_center().y - cos(t) * far.size.y / 2.0)
+				if to.z < far.get_center().y - far.size.y * 0.16: # open in front, so that one can look inside
+					m.rod(last, to, 0.16, Color("a9b8bd"), 6)
+				last = to
+	var n := MeshInstance3D.new()
+	n.mesh = m.mesh(Mats.all())
+	_stuff.add_child(n)
 
 static func _flat(m: Mold, r: Rect2, y: float, c: Color) -> void:
 	m.quad([Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y)], [Vector3.UP], c)
@@ -222,17 +329,39 @@ func _neighbours(m: Mold, r: RandomNumberGenerator, b: Rect2i, road_z: float) ->
 				m.box(Vector3(x + w / 2.0, 1.9 + f * 3.2, z), Vector3(w + 0.08, 1.4, d - 1.6), Color("3d5266"), 0.0)
 			x += w + r.randf_range(8.0, 22.0)
 
-static var _tree_meshes := []
+static var _tree_sets := {}
 
-static func _tree_mesh(k: int) -> ArrayMesh:
-	while _tree_meshes.size() < 4:
-		var i := _tree_meshes.size()
+## Four kinds of trees for each look of the year; in the desert, cacti and rocks.
+static func _tree_mesh(k: int, how := "") -> ArrayMesh:
+	var set_: Array = _tree_sets.get_or_add(how, [])
+	while set_.size() < 4:
+		var i := set_.size()
 		var m := Mold.new()
 		var r := RandomNumberGenerator.new()
 		r.seed = 5 + i
+		if how == "sand":
+			if i < 2:
+				m.look(0.8).rod(Vector3.ZERO, Vector3(0, 2.3 + i * 0.6, 0), 0.24, Color("5d8350"), 12, 0.2)
+				m.ball(Vector3(0, 2.3 + i * 0.6, 0), Vector3(0.2, 0.2, 0.2), Color("5d8350"), 10)
+				for s in [-1.0, 1.0]:
+					m.rod(Vector3(0, 1.0 + 0.3 * s, 0), Vector3(0.62 * s, 1.1 + 0.3 * s, 0), 0.13, Color("668c58"), 8)
+					m.rod(Vector3(0.62 * s, 1.05 + 0.3 * s, 0), Vector3(0.62 * s, 1.85 + 0.35 * s, 0), 0.14, Color("668c58"), 8, 0.11)
+			else:
+				for q in 4:
+					m.look(0.95).ball(Vector3(r.randf_range(-0.9, 0.9), 0.2, r.randf_range(-0.8, 0.8)), Vector3(r.randf_range(0.4, 1.1), r.randf_range(0.3, 0.8), r.randf_range(0.4, 0.9)), Color("b08a5e").darkened(r.randf() * 0.25), 9)
+			set_.append(m.mesh(Mats.all()))
+			continue
 		m.look(0.9).rod(Vector3.ZERO, Vector3(0.05, 1.9, 0), 0.16, Color("6b513c"), 10, 0.1)
-		if i < 3:
-			var c: Color = [Color("4f7a3f"), Color("63893f"), Color("b06a48")][i]
+		if i < 3 and how in ["snow", "winter"]: # bare branches, with snow on them where it lies
+			for q in 15:
+				var a := TAU * q / 15.0 * 2.3
+				var from := Vector3(0.03, 1.1 + q * 0.13, 0)
+				var to := from + Vector3(cos(a) * r.randf_range(0.6, 1.3), r.randf_range(0.5, 1.2), sin(a) * r.randf_range(0.6, 1.3))
+				m.look(0.9).rod(from, to, 0.06, Color("6b513c"), 6, 0.015)
+				if how == "snow":
+					m.look(0.8).ball(from.lerp(to, 0.7) + Vector3(0, 0.05, 0), Vector3(0.24, 0.07, 0.2), Color("f3f7fa"), 7)
+		elif i < 3:
+			var c: Color = {"spring": [Color("6d9a4a"), Color("86ab52"), Color("e6b7c4")], "autumn": [Color("c08a3a"), Color("b85f36"), Color("a8783a")]}.get(how, [Color("4f7a3f"), Color("63893f"), Color("5a8246")])[i]
 			for q in 13:
 				var a := TAU * q / 13.0 * 2.1
 				var up := 1.9 + 2.0 * q / 13.0 + r.randf() * 0.3
@@ -243,15 +372,15 @@ static func _tree_mesh(k: int) -> ArrayMesh:
 				m.rod(Vector3(0.03, 1.3 + q * 0.2, 0), Vector3(cos(q * 2.1) * 0.8, 2.3, sin(q * 2.1) * 0.8), 0.05, Color("6b513c"), 6, 0.02)
 		else: # a conifer
 			for q in 5:
-				m.turn(Vector3(0, 0.9 + q * 0.75, 0), [Vector2(1.35 - q * 0.24, 0.0), Vector2(0.05, 1.35)], Color("3f6b4a").lightened(q * 0.03), 11)
+				m.turn(Vector3(0, 0.9 + q * 0.75, 0), [Vector2(1.35 - q * 0.24, 0.0), Vector2(0.05, 1.35)], Color("3f6b4a").lightened(q * 0.03) if how != "snow" else Color("dfe9ee").darkened(0.1 - q * 0.02), 11)
 				m.turn(Vector3(0, 0.9 + q * 0.75, 0), [Vector2(0.0, 0.12), Vector2(1.35 - q * 0.24, 0.0)], Color("31553a"), 11)
-		_tree_meshes.append(m.mesh(Mats.all()))
-	return _tree_meshes[k]
+		set_.append(m.mesh(Mats.all()))
+	return set_[k]
 
 func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionary, parking: float, gates: Array) -> void:
 	var spots := [[], [], [], []]
 	var add := func(x: float, z: float):
-		spots[r.randi() % 4].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.85, 1.35)), Vector3(x, 0, z)))
+		spots[3 if terrain == "snow" else r.randi() % 4].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.85, 1.35)), Vector3(x, 0, z)))
 	for k in b.size.x / 7: # behind the building
 		add.call(b.position.x + 3.0 + k * 7.0 + r.randf() * 2.0, b.position.y - 2.5 - r.randf() * 3.0)
 	for k in b.size.y / 8:
@@ -282,7 +411,7 @@ func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionar
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = MultiMesh.new()
 		n.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		n.multimesh.mesh = _tree_mesh(k)
+		n.multimesh.mesh = _tree_mesh(k, terrain if terrain != "" else ("snow" if white else {"spring": "spring", "autumn": "autumn", "winter": "winter"}.get(season, "")))
 		n.multimesh.instance_count = spots[k].size()
 		for i in spots[k].size():
 			n.multimesh.set_instance_transform(i, spots[k][i])

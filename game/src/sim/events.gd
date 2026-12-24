@@ -67,6 +67,7 @@ static func _cost(w: Dictionary, kind: String) -> float:
 
 static func _incident(w: Dictionary) -> void:
 	w.events.append({"id": World.id(w), "kind": "incident", "day": w.day, "ends": int(w.day) + 14, "mods": {}, "choice": "incident", "decided": false, "cost": roundf(5000.0 + Products.mrr(w) * 0.12)})
+	Stock.react(w, -0.05)
 	World.news(w, "alert", "A security incident exposed some customer data. Decide how to respond.", {})
 
 static func info(e: Dictionary) -> Dictionary:

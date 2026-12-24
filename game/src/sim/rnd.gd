@@ -46,7 +46,7 @@ static func cost(id: String) -> float:
 
 ## Computing the experiments would like to have.
 static func compute_need(w: Dictionary) -> float:
-	return 0.0 if w.rnd.active == "" else Staff.out(w, "research") * 0.25 * (1.0 + 0.6 * int(w.co.stage))
+	return 0.0 if w.rnd.active == "" else (Staff.out(w, "research") + Tasks.extra(w, "research")) * 0.25 * (1.0 + 0.6 * int(w.co.stage))
 
 static func lead_bonus(w: Dictionary) -> float:
 	var e := Staff.find(w, int(w.rnd.lead))
@@ -55,7 +55,7 @@ static func lead_bonus(w: Dictionary) -> float:
 static func points_per_day(w: Dictionary, soon := false) -> float:
 	var need := compute_need(w)
 	var gear: float = 1.0 if need <= 0.0 else 0.7 + 0.3 * minf(1.0, Infra.split(w).research / need)
-	return (Staff.could(w, "research") if soon else Staff.out(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear
+	return ((Staff.could(w, "research") if soon else Staff.out(w, "research")) + Tasks.extra(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear
 
 ## Experiments a month at today's pace.
 static func lab_month(w: Dictionary) -> float:

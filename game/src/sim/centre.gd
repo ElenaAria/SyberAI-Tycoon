@@ -45,7 +45,7 @@ static func powered(fx: Dictionary) -> int:
 static func slots(s: Dictionary) -> int:
 	if not s.has("plan"): # a save of an earlier version, while it is brought up to date
 		return int(Ai.SITES[s.kind].slots) if s.ready else 0
-	return powered(s.fx) * Build.RACK_CARDS if s.ready else 0
+	return maxi(0, powered(s.fx) - int(s.get("let", 0))) * Build.RACK_CARDS if s.ready else 0 # what tenants use isn't ours
 
 static func part(have: float, load: float) -> float:
 	return clampf(have / load, 0.0, 1.0) if load > 0.0 else 1.0
@@ -166,10 +166,23 @@ static func found(w: Dictionary, kind: String, region: String, day: int, due: in
 	return s
 
 static func equip(s: Dictionary) -> void:
-	s["plan"] = shell(s.kind)
+	s["plan"] = shell(Ai.SITES[s.kind].get("shape", s.kind))
 	s.plan["site"] = int(s.id)
+	if Ai.SITES[s.kind].has("terrain"):
+		s.plan["terrain"] = Ai.SITES[s.kind].terrain
+	if Ai.SITES[s.kind].has("under"):
+		s.plan["under"] = true
+		s.plan.offers = []
+	if s.kind == "desert":
+		_panels(s.plan)
 	s["fx"] = {}
 	settle(s)
+
+## A desert station comes with solar fields behind the building.
+static func _panels(c: Dictionary) -> void:
+	var b := Campus.bounds(c)
+	for k in 5:
+		Campus.place(c, "field", b.position.x + 3 + k * 11, b.position.y + 1, 0)
 
 # ---------- the ready-made buildings ----------
 

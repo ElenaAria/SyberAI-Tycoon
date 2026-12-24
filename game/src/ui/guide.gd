@@ -38,6 +38,14 @@ const TIPS := [
 	{"id": "full", "go": "campus", "name": "The office is nearly full", "text": "Build more offices, or a second floor: press Build and then the arrow up. The first room upstairs gets its stairs by itself."},
 	{"id": "centre", "go": "hardware", "name": "Your own data centre", "text": "Order a data centre in Hardware, or buy an empty site and design it yourself. The grid operator has to agree first: you can sign right there."},
 	{"id": "energy", "go": "energy", "name": "Electricity costs money", "text": "Your own cards need electricity twice: to work and to be cooled. The energy screen shows where it goes. Panels on the roof lower the bill."},
+	{"id": "repair", "go": "ops", "name": "A machine stands still", "text": "Something broke in one building. Whoever is free repairs it; in Operations you can send somebody at once, or order regular maintenance."},
+	{"id": "tasks", "go": "tasks", "name": "People can have one task", "text": "Give the most urgent work to a few people alone: they do it faster than a department that does everything at once."},
+	{"id": "promo", "go": "promo", "name": "Make some noise", "text": "Advertise your product in its market, or show it on a stage. Promise only what it can do: people compare."},
+	{"id": "startups", "go": "startups", "name": "A small company is for sale", "text": "It brings people, customers, research or data at once. Rivals may bid as well."},
+	{"id": "tenants", "go": "cloud", "name": "Empty racks earn nothing", "text": "Let them to other companies: they pay every month. The better the building is secured, the more they pay."},
+	{"id": "net", "go": "net", "name": "Far away customers wait", "text": "Lines between your buildings and small stations near the customers make answers arrive sooner, and protect you from attacks."},
+	{"id": "chips", "go": "chips", "name": "A chip of your own", "text": "Your team is good enough to design one. It costs a lot before the first one works, and little for every one after that."},
+	{"id": "stock", "go": "stock", "name": "The stock exchange is waiting", "text": "The company has everything the exchange asks for. A listing brings more money than any investor, and strangers who judge you every three months."},
 	{"id": "auto", "go": "autonomy", "name": "Helpers for daily work", "text": "Your results unlocked autonomy: managers may do some things by themselves. You choose which, and how much they may spend."},
 ]
 const UNITS := 8.0
@@ -170,6 +178,14 @@ func _due(w: Dictionary, id: String) -> bool:
 		"money": return Fin.runway(w) < 7.0
 		"heat": return Energy.state(w).temp > 30.0
 		"energy": return Infra.cards(w) >= 8
+		"repair": return Ops.of(w).jobs.size() > 0
+		"tasks": return w.staff.size() >= 7 and Tasks.jobs(w).filter(func(j): return j.part >= 0.0).size() >= 2
+		"promo": return int(w.day) > 60 and Products.live(w).any(func(p): return int(w.day) - int(p.get("launched", w.day)) > 30)
+		"startups": return not Startups.of(w).list.is_empty() and w.fin.cash > Startups.of(w).list[0].ask * 1.5
+		"tenants": return not Cloud.of(w).open and w.infra.sites.any(func(s): return s.ready and Cloud.free_racks(w, s) >= 20)
+		"net": return Products.customers(w) > 30000.0 and int(w.co.stage) >= 2
+		"chips": return int(w.co.stage) >= Chips.STAGE and Chips.hands(w) > 4.0 and w.fin.cash > 1e8
+		"stock": return Stock.problem(w) == ""
 		"contract": return w.contracts.any(func(c): return c.stage == "offer")
 		"again": return w.programs.is_empty() and w.models.size() == 1 and int(w.day) - int(w.models[0].day) > 60
 		"stage": return int(w.co.stage) >= 1

@@ -37,6 +37,11 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 | `models.gd` | Designs, training runs, versions, benchmarks |
 | `hosting.gd` | Services, load, answer times, outages |
 | `market.gd`, `rivals.gd`, `events.gd` | The world |
+| `cloud.gd`, `ops.gd`, `net.gd` | Tenants and certificates; single machines that fail; lines, access points and shields |
+| `chips.gd` | Chips of the company's own; `use()` puts them into `C.GPUS` |
+| `tasks.gd` | People with one task, and friendships |
+| `stock.gd`, `startups.gd` | The stock exchange; small companies for sale |
+| `promo.gd`, `crisis.gd` | Campaigns, brand and evenings on the stage; difficult decisions |
 | `invest.gd`, `progress.gd`, `autonomy.gd` | Ownership, stages, earned autonomy |
 
 ## The building
@@ -46,6 +51,7 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 - **A plan is a copy.** Building mode changes a copy of `w.campus` with the functions of `Campus` (`add_room`, `add_wall`, `add_hole`, `place`, `move`, `demolish`, `stamp`). Undo goes back to an earlier copy. `Campus.bill()` compares plan and building, `Campus.trouble()` checks that everybody can walk everywhere, and `Campus.build()` pays through the ledger and makes the plan the building.
 - **Floors.** A room above the ground floor needs rooms below all of its cells, and `Build.FLOORS` says how many floors a company of each stage may build. Stairs and lifts are furniture with `climb`: `Campus.above()` lists the cells they take on higher floors, `Campus.steps()` where people get on and off, and `Campus.links()` the ways this opens. `reach()` and `Paths` use the same links, so a plan that passes the check can also be walked. The first room upstairs gets stairs by itself, in a place that closes no corridor. A building without a lift costs comfort from the second floor up.
 - **What stands there counts.** `Campus.settle()` counts desks, racks and laboratories, and the rest of the game reads those figures. `Campus.effects()` turns comfort, rest, meeting seats and teams that sit together into morale and productivity; an ordinary office changes next to nothing. Backup power changes outages; cooling and electricity have a chapter of their own.
+- **Blueprints** are rooms with furniture. A wing (`parts`) is several of them around a hall; `Campus.parts_of()` gives the rooms of either kind, and `stamp()` builds the hall first, so that the others get their doors to it. The `wings` test walks through each of them in all four directions.
 - **The older commands still work.** Buying desks or GPU rooms from the lists puts them into the building. What finds no space on the company's land stands in rented rooms elsewhere (`away`), so nothing is lost.
 - **`Campus.shell()`** lays out the five offices a company can move into, and the building an older save gets.
 
@@ -56,6 +62,13 @@ Actions such as `Staff.hire()` or `Models.begin()` return `""` when they worked,
 Every entry in `w.infra.sites` has a `plan`, built from the same data as `w.campus`, and `fx`, what `Campus.measure()` found in it. `Centre.plan(w, place)` gives the building at a place: 0 is the office, any other number a site. Building mode, bills and checks work the same everywhere; `at` in `Build.ROOMS` and `Build.ITEMS` says what belongs only in one kind of building.
 
 Racks, circuits, backup power and switches are counted in rack loads: an ordinary rack is one load and holds 12 cards, a dense rack is two, an immersion bath four. `Centre.slots()` is the smaller one of racks and circuits, so racks without a transformer stay dark. Backup power, core switches, control desks, benches, spare parts and guards feed into figures the game already had: `Infra.clusters()`, `scaling()`, `steady()` and `weekly()`, outages in `Hosting` and incidents in `Events`. The ready-made buildings give what their descriptions in `Ai.SITES` say; the `centres` test holds them to it. Technicians are employees with `site`; `Centre.posted()` decides where somebody works.
+
+### Machines, tenants and places
+
+- **Condition.** `Ops` gives every piece of equipment `hp`. Wear follows heat, climate, load and technicians; below a limit a piece may fail, gets `off`, and becomes a job in `w.ops.jobs`. `_measure()` counts the building again without it, so everything that reads `fx` notices. `Ops.offline()` says how many cards stand still.
+- **Tenants** take rack loads from `Centre.slots()` (`site.let`) and heat and power from `Energy` (`site.let_kw`), so they compete with the company's own cards for real space. `Cloud.bad_hours()` turns failures, heat and outages into refunds. `Cloud.checks()` is both the list on the screen and what the auditor looks at.
+- **The network** is three figures the rest of the game reads: `Net.far()` for answer times, `Net.cached()` for requests that never reach a machine, and `Net.smooth()` for busy hours carried by another region.
+- **Unusual places** are entries of `Ai.SITES` with `climate`, `terrain` and `under`; `Energy.clime(site)` gives their weather. `Surroundings` draws terrain, season and weather from the same functions the simulation uses, and `Sky3` what falls from the sky.
 
 ## Heat and electricity
 
@@ -96,7 +109,7 @@ Rivals use the same benchmarks, the same `Models.fit()` and the same `Market.app
 
 A save is written to a new file, read back and checked, and only then replaces the old one, which becomes a backup (the latest six stay). A damaged save falls back to the newest good backup.
 
-When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. Version 6 adds heat and electricity: see above. The `oldsaves` test opens nine games made with earlier versions and plays on.
+When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. Version 6 adds heat and electricity: see above. Version 7 lets rivals fight back; the number keeps older programs from opening a world with corporations they don't know. Version 8 adds tenants, repairs, the network, chips, tasks, the stock exchange, start-ups, marketing and decisions, all of them empty at first; a known company starts with a little brand. The `oldsaves` test opens eleven games made with earlier versions and plays on.
 
 ## The calendar
 
@@ -109,6 +122,30 @@ A founder without a team does the work of every department nobody was hired for 
 ## Difficulty
 
 `C.DIFFICULTY` says what each level means. `World.level(w, key)` reads it, so companies from older saves follow the table too; `rival` and `costs` are copied into `w.cfg` when a level is chosen. The main help is `Market.early()`: a small company wins customers more easily, and the more it earns, the less it is helped, so skilled play in later years hardly changes. `Fin.rescue()` reopens a company that ran out of money. `Bot.casual` plays like a beginner, and the test part `levels` holds every level to its promise; run `tests/balance.tscn -- --casual --level=standard --focus=coding` after changing any price.
+
+## Rivals who fight back
+
+`Rivals.alarm(w)` says how much the player's company frightens the others: 0 for a small one, 1 for the one to beat, times `chase` of the difficulty. It follows `alarm_goal()` (share of the world's revenue, lead in capability, revenue at all) by a fifth each month and is kept in `w.co.alarm`, so older saves start calm. It raises the rivals' pace of research and the best model they can have (`roof()`), their weight with customers, their money, and how often they answer; `_tempt()` makes offers to good employees (`e.offer`, decided in `Staff.offer_ends()`), and `C.GIANTS` enter once each when it is high enough. Beginners never notice any of this; the `levels` test holds the game to that.
+
+`Products.service_share()` is the part of the revenue that looking after customers costs. It grows with `mrr` and falls with the strength of support, finance, legal, security and infrastructure.
+
+`Staff.effect(w, dept)` puts into words what a department changes today, from the same figures the rules use. Whoever changes a rule changes that sentence too.
+
+## People, owners and the public
+
+- **Tasks.** Without a task people work for the department, whose output everybody shares. `Tasks.day()` adds what somebody with a task does to that one thing alone; `Tasks.extra()` is read wherever a department's output is. `Tasks.suits()` returns the factor with its reasons, for the rules and for the tooltip.
+- **Own chips** are measured against the strongest card on the market on the day the design begins, so one formula fits every year. `Chips.use(w)` runs with `Era.use(w)`: the table of cards always belongs to the company whose day it is.
+- **The share price** is `Invest.value()` divided by the shares, times a mood that drifts towards what the owners' confidence allows. Reports, promises, crises and evenings on the stage move the mood through `Stock.react()`. Dividends lower retained earnings, buying back lowers paid-in capital; the books stay balanced.
+- **Marketing** ends in one factor, `Promo.pull()`: campaigns in that market (with a ceiling), the excitement after an evening on the stage (fading within weeks), and the brand.
+- **Decisions** are data: `Crisis.LIST` holds texts, answers, effects and what may follow weeks later. To add one, write the entry and say in `fits()` when it can happen; the `decisions` test tries every answer and both ends. While the tutorial runs, none appear.
+
+## Sound
+
+`Synth` calculates every sound when the game starts, in a second thread. `Music` writes a piece bar by bar from a key, a pace and chords, and plays its notes through one polyphonic player; `Ambience.levels()` says how loud each loop should be from the weather, the place and the distance of the camera. Neither touches the simulation or its random numbers.
+
+## Choosing a model
+
+Nothing lists all versions. `Chooser.field()` shows the model in use and offers a better one with one click; `Chooser.open()` shows each family once, by its best version for that market. `Models.leftovers()` are versions nobody needs: neither used, improved, newest nor best.
 
 ## Typing and forms
 
@@ -124,4 +161,4 @@ English text is its own key: `T.t("Hire")`. `tr.json` maps it to Turkish. A valu
 
 ## Balance
 
-`tests/bot.gd` has two test players. The first manages well but rents all computing and takes ready-made designs; it reaches the stages after about 0.7, 1.2, 2, 3 and 4 to 5.5 game years. The second also uses its own hardware, cared-for data, tuning and better hosting: it arrives slightly earlier, and in the sixth year its monthly profit is about three times as high. A company that does nothing closes after about two years. Check this with `tests/balance.tscn` after changing numbers.
+`tests/bot.gd` has three test players. The first manages well but rents all computing and takes ready-made designs; it reaches the stages after about 0.7, 1.2, 2, 3 and 4 to 5.5 game years. The second also uses its own hardware, cared-for data, tuning and better hosting: it arrives slightly earlier, and in the sixth year its monthly profit is about three times as high. A company that does nothing closes after about two years. A third, `Bot.modern`, also uses campaigns, evenings on the stage, tasks, start-ups, tenants, chips and the stock exchange: it reaches a larger share of the market and spends most of what that brings, so these things are a choice and no must. Check this with `tests/balance.tscn` after changing numbers.

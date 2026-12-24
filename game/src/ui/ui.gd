@@ -228,6 +228,7 @@ static func figures(list: Array) -> PanelContainer:
 		if f.size() > 2 and f[2] != "":
 			c.add_child(text(f[2], {}, 13, SOFT))
 		for l in c.get_children():
+			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			l.clip_text = true
 			l.tooltip_text = l.text
 			l.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -333,6 +334,23 @@ static func read(s: String, before: float, whole: bool) -> float:
 			s = "".join(parts)
 	s = s.replace(",", ".")
 	return s.to_float() if s.is_valid_float() else before
+
+## A value between nothing and everything, such as a loudness.
+static func slider(value: float, action: Callable) -> Control:
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 100.0
+	s.step = 5.0
+	s.value = value * 100.0
+	s.custom_minimum_size = Vector2(120, 26)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var n := text(T.pct(value), {}, 14, SOFT)
+	n.custom_minimum_size.x = 46
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	s.value_changed.connect(func(v: float):
+		n.text = T.pct(v / 100.0)
+		action.call(v / 100.0))
+	return row([grow(s), n], 10)
 
 static func field(name: String, control: Control, help := "") -> VBoxContainer:
 	var c := col([strong(name, {}, 14), control], 4)

@@ -1,4 +1,4 @@
-SYBERAI TYCOON 0.9.0
+SYBERAI TYCOON 0.11.0
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
@@ -18,7 +18,20 @@ Heat       Every card turns its electricity into heat. Rooms with racks
 Data       A data centre needs an agreement with the grid operator first:
 centre     Hardware, "Agreement first".
 
+Repairs    A red sign over a machine means that it stands still. Whoever
+           is free repairs it; Operations sends somebody at once.
+
+Decisions  Now and then a window asks for one. Time stands still while it
+           is open. If you close it, you find it again in World events.
+
+Sound      Settings: music and the sounds around the building have a
+           volume of their own.
+
+Menu       A click on the title of a group folds it up.
+
 Too hard?  Settings, "Difficulty": it can be changed at any time.
+
+Too fast?  Settings, "How fast years pass": calm, normal or quick.
 
 Language   Settings on the title screen: English or Turkish (Türkçe).
 

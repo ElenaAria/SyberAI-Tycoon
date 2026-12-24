@@ -48,7 +48,9 @@ static func finance(app: App, w: Dictionary) -> Control:
 static func investors(app: App, w: Dictionary) -> Control:
 	var inv: Dictionary = w.invest
 	var r := Invest.next_round(w)
-	var page := Ui.col([Screens.head("Investors", "Money for a part of the company. You can also grow without it, more slowly and entirely yours.")], 16)
+	var page := Ui.col([Screens.head("Investors", "Money for a part of the company. You can also grow without it, more slowly and entirely yours."), Exchange.tabs(app, "investors", Exchange.MONEY)], 16)
+	if Stock.listed(w) or Stock.of(w).state != "":
+		page.add_child(Ui.panel([Ui.soft("The company sells its shares on the stock exchange now.")]))
 	var why := ""
 	if not inv.round.is_empty() or not inv.offers.is_empty():
 		why = "A funding round is already under way."

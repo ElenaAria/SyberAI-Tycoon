@@ -81,8 +81,10 @@ static func models(app: App, w: Dictionary) -> Control:
 			if not m.retired and m.capability > top.capability:
 				top = m
 		var line := Ui.flow([], 6)
-		for m in list:
+		for m in list.slice(-6): # the latest; the registry has them all
 			line.add_child(Ui.button("%s  (%s)" % [m.version, T.dec(m.capability, 0)], func(): app.go("model", int(m.id))))
+		if list.size() > 6:
+			line.add_child(Ui.button("All {n} versions", func(): app.ui_state.family = name; app.ui_state["registry_all"] = true; app.go("registry"), "link", {"n": list.size()}))
 		var test: Dictionary = Models.latest_test(w, int(top.id))
 		var note := Ui.soft("{category}, {params} parameters, {arch}", {"category": "=" + Ai.CATEGORIES[top.category].name, "params": Models.label_params(top.params), "arch": "=" + Ai.ARCHS[top.arch].name})
 		var body := [Ui.row([Ui.col([Ui.title(name), note], 0), Ui.button("New version", func(): design_for(app, w, int(top.id)), "main")]), line]
@@ -134,17 +136,11 @@ static func _closed(w: Dictionary, table: Dictionary) -> int:
 	return table.keys().filter(func(k): return not Models.option_open(w, table, k) and Era.year < table[k].get("until", 9999.0)).size()
 
 ## Which of the company's models teaches the new one.
-static func _teacher(w: Dictionary, d: Dictionary, parent: Dictionary, again: Callable) -> Control:
-	var own := {}
-	for x in w.models:
-		if not x.retired:
-			own[int(x.id)] = "%s %s (%s)" % [x.name, x.version, T.dec(x.capability, 0)]
-	if parent.is_empty() or not own.has(int(d.parent)):
-		own[int(d.parent)] = "Choose a model"
-	return Ui.field("Teacher", Ui.pick(own, int(d.parent), func(k):
+static func _teacher(app: App, w: Dictionary, d: Dictionary, again: Callable) -> Control:
+	return Chooser.field(app, w, "Teacher", int(d.parent), {}, func(k):
 		d.parent = k
 		d.version = ""
-		again.call()), "The new model becomes a version of its teacher's family. Choose a smaller size: that is the point of it.")
+		again.call(), "The new model becomes a version of its teacher's family. Choose a smaller size: that is the point of it.")
 
 ## How a run is done: number format, saved states, time of day and what the team does around it.
 static func _craft(w: Dictionary, d: Dictionary, again: Callable) -> Control:
@@ -239,7 +235,7 @@ static func design(app: App, w: Dictionary) -> Control:
 			d.sets = Models.best_sets(w, d)
 			Models.advise(w, d)
 			again.call()), m.text),
-		_teacher(w, d, parent, again) if m.get("teacher", false) else Ui.gap(0),
+		_teacher(app, w, d, again) if m.get("teacher", false) else Ui.gap(0),
 		Ui.strong("Datasets", {}, 14)] + sets + [
 		Ui.row([Ui.field("Cluster", Ui.pick(cluster_names(w), d.cluster if cluster_names(w).has(d.cluster) else "all", func(k): d.cluster = k; again.call())), Ui.field("Epochs", Ui.pick(_numbers(Ai.EPOCHS), int(d.epochs), func(k): d.epochs = k; again.call()))], 14),
 		Ui.row([Ui.field("Learning rate", Ui.pick(rates, d.lr, func(k): d.lr = k; again.call())), Ui.field("Batch size", Ui.pick(_numbers(Ai.BATCHES), int(d.batch), func(k): d.batch = k; again.call()))], 14),
@@ -352,7 +348,7 @@ static func _run(app: App, w: Dictionary, p: Dictionary) -> Control:
 	if p.stage == "training" and p.cu * p.speed > 0.01:
 		left = T.t("{n} days", {"n": T.num(ceilf((p.compute - p.compute_done) / (p.cu * p.speed)))})
 	elif p.stage == "building":
-		left = T.t("{n} days", {"n": T.num(ceilf((p.work - p.work_done) / maxf(0.05, Staff.could(w, "ml") + 0.35 * Staff.out(w, "data"))))})
+		left = T.t("{n} days", {"n": T.num(ceilf((p.work - p.work_done) / maxf(0.05, Staff.could(w, "ml") + 0.35 * Staff.out(w, "data") + Tasks.extra(w, "model", int(p.id)))))})
 	elif p.stage == "evaluating":
 		left = T.t("{n} days", {"n": ceili(Models.eval_days(w, d) - p.eval)})
 	var spent: float = p.cost.data + p.cost.computing + p.cost.people + p.cost.budget
@@ -402,14 +398,22 @@ static func registry(app: App, w: Dictionary) -> Control:
 	var pick := Ui.pick(families, now, func(k): app.ui_state.family = k; app.redraw())
 	pick.custom_minimum_size.x = 190
 	pick.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var full: bool = app.ui_state.get("registry_all", false)
 	var list: Array = w.models.filter(func(m): return now == "" or m.name == now)
+	var every := list.size()
+	if not full: # what matters today: in use, the newest and the best of each family
+		var old := Models.leftovers(w).map(func(m): return int(m.id))
+		list = list.filter(func(m): return not m.retired and not old.has(int(m.id)))
 	list.reverse()
+	var spare := Models.leftovers(w).size()
+	var tools := Ui.row([Ui.check(T.t("Show old and retired versions too ({n})", {"n": every}), full, func(on): app.ui_state["registry_all"] = on; app.redraw()), Ui.space(),
+		Ui.disabled(Ui.button("Put {n} old versions away", func(): app.confirm("Put the old versions away?", "{n} versions that no product uses leave storage and every list. Their records stay. The newest and the best of each family are kept.", "Put them away", func(): Game.act(Models.retire_leftovers(w), "The old versions are in the archive."), {"n": spare}), "", {"n": spare}), "" if spare > 0 else "There are no old versions to put away.")], 10)
 	var rows := []
 	for m in list:
 		var used: Array = w.products.filter(func(p): return p.stage != "retired" and int(p.model) == int(m.id)).map(func(p): return p.name)
 		rows.append(["#%04d" % int(m.id), Ui.button(Models.full_name(m), func(): app.go("model", int(m.id)), "link"), Ui.pair(Ai.CATEGORIES[m.category].name, T.t("{n}, {arch}", {"n": Models.label_params(m.params), "arch": "=" + Ai.ARCHS[m.arch].name})), Ui.meter("", T.dec(m.capability, 1), m.capability / 120.0, Ui.SERIES[0]), T.dec(m.fine, 0), T.dec(m.rep, 0), T.money(m.total), T.day(int(m.day)), T.t("Retired") if m.retired else (", ".join(used) if used else T.t("not used yet"))])
 	return Ui.col([Screens.head("Model registry", "Every model the company has finished, with its history, its cost and its name in the market.", [pick]),
-		Ui.panel([Ui.table([["ID", 0.55], ["Model", 1.1], ["Design", 1.8], ["Capability", 1.1], ["Quality", 0.6, true], ["Reputation", 0.75, true], ["Cost", 0.75, true], ["Released", 1.05, true], ["Used by", 1.1]], rows, "No model has passed evaluation yet.")])], 16)
+		Ui.panel([tools, Ui.table([["ID", 0.55], ["Model", 1.1], ["Design", 1.8], ["Capability", 1.1], ["Quality", 0.6, true], ["Reputation", 0.75, true], ["Cost", 0.75, true], ["Released", 1.05, true], ["Used by", 1.1]], rows, "No model has passed evaluation yet.")])], 16)
 
 static func model(app: App, w: Dictionary, id: int) -> Control:
 	var m := Rnd.model(w, id)
@@ -445,6 +449,8 @@ static func model(app: App, w: Dictionary, id: int) -> Control:
 			tests.append([T.day(int(b.day)), "Independent laboratory" if b.kind == "independent" else "Own tests", T.dec(b.average, 0)])
 	var page := Ui.col([Screens.head(Models.full_name(m), "", acts),
 		Ui.figures([["Capability", T.dec(m.capability, 1), T.t("best rival {n}", {"n": T.dec(Market.best_rival_capability(w), 0)})], ["Model quality", T.dec(m.fine, 0), T.t("how cleanly it was made")], ["Market reputation", T.dec(m.rep, 0), T.t("of 100")], ["Popularity", T.pct(m.popularity), T.t("of your customers")], ["Development cost", T.money(m.total), ""], ["Serving 1,000 customers", T.t("{n} units", {"n": T.dec(Models.serve_cost(m), 2)}), T.t("of computing")]])], 16)
+	if m.get("known", false):
+		page.add_child(Wires.fault(w, m))
 	page.add_child(Screens.two(Ui.section("Design", info), Ui.col([Ui.section("What shaped the result", [parts_view(m.parts, m.capability) if m.parts else Ui.soft("This model was made before the company kept training reports.")]), Ui.section("Development cost", [Ui.table([["", 2.0], ["", 1.0, true]], cost)])], 16)))
 	page.add_child(Ui.section("Benchmarks", [_scores(w, [m]), Ui.button("Compare in the benchmark centre", func(): app.ui_state.bench_a = id; app.go("bench"), "link")]))
 	page.add_child(Screens.two(Ui.section("Earlier versions", [Ui.table([["Model", 1.2], ["Method", 1.4], ["Capability", 0.8, true], ["Date", 1.1, true]], line)]), Ui.section("Training data", [Ui.table([["Dataset", 1.6], ["Tokens", 0.9, true], ["Quality", 0.6, true], ["Licence", 1.3]], sets, "The datasets of this model weren't recorded.")])))
@@ -486,9 +492,8 @@ static func _scores_of(w: Dictionary, m: Dictionary) -> Dictionary:
 static func bench(app: App, w: Dictionary) -> Control:
 	var page := Ui.col([Screens.head("Benchmark centre", "Scores from 0 to 100. They follow from a model's data, design and training, and customers feel them.")], 16)
 	var own := {}
-	for i in range(w.models.size() - 1, -1, -1):
-		if not w.models[i].retired:
-			own[int(w.models[i].id)] = Models.full_name(w.models[i])
+	for m in Chooser.usable(w):
+		own[int(m.id)] = Models.full_name(m)
 	var others := {}
 	for r in w.rivals:
 		if r.alive:
@@ -498,7 +503,7 @@ static func bench(app: App, w: Dictionary) -> Control:
 	var a := {}
 	if own:
 		if not own.has(int(app.ui_state.get("bench_a", 0))):
-			app.ui_state.bench_a = own.keys()[0]
+			app.ui_state.bench_a = int(Chooser.best(Chooser.usable(w), "").id)
 		a = Rnd.model(w, int(app.ui_state.bench_a))
 		list.append(a)
 		names.append(Models.full_name(a))
@@ -518,8 +523,8 @@ static func bench(app: App, w: Dictionary) -> Control:
 		names.append("%s, %s" % [Models.full_name(r.models[-1]), r.name])
 	var picks := []
 	if own:
-		picks.append(Ui.field("Your model", Ui.pick(own, int(app.ui_state.bench_a), func(k): app.ui_state.bench_a = k; app.redraw())))
-		picks.append(Ui.field("Another of yours", Ui.pick(more, b if more.has(b) else 0, func(k): app.ui_state.bench_b = k; app.redraw())))
+		picks.append(Chooser.field(app, w, "Your model", int(app.ui_state.bench_a), {}, func(k): app.ui_state.bench_a = k; app.redraw()))
+		picks.append(Chooser.field(app, w, "Another of yours", b if more.has(b) else 0, {"none": "Nobody", "list": Chooser.usable(w).filter(func(m): return int(m.id) != int(a.id))}, func(k): app.ui_state.bench_b = k; app.redraw()))
 	picks.append(Ui.field("Rival", Ui.pick(others, rid, func(k): app.ui_state.bench_r = k; app.redraw())))
 	var side := [Ui.row(picks, 14), _scores(w, list, names)]
 	var notes := Ui.flow([], 8)

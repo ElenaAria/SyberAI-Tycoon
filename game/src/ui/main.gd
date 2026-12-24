@@ -5,9 +5,10 @@ extends Control
 
 const NAV := [
 	["Company", [["campus", "Building"], ["home", "Dashboard"], ["progress", "Progress"], ["news", "News"]]],
-	["People", [["depts", "Departments"], ["people", "Employees"], ["hiring", "Hiring"]]],
-	["AI development", [["research", "Research lab"], ["hardware", "Hardware"], ["energy", "Energy"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"]]],
-	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["world", "World events"]]],
+	["People", [["depts", "Departments"], ["people", "Employees"], ["tasks", "Task board"], ["hiring", "Hiring"]]],
+	["Data centres", [["hardware", "Hardware"], ["energy", "Energy"], ["ops", "Operations"], ["cloud", "Cloud business"], ["net", "World network"], ["chips", "Chip laboratory"]]],
+	["AI development", [["research", "Research lab"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"]]],
+	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["promo", "Marketing"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["world", "World events"]]],
 	["Money and control", [["finance", "Finance"], ["investors", "Investors"], ["infra", "Offices and regions"], ["autonomy", "Autonomy"]]],
 ]
 const FROM_NEWS := {"alert": "home", "award": "progress", "company": "progress", "models": "models", "products": "products", "finance": "finance", "rivals": "rivals", "people": "people", "research": "research", "contracts": "contracts", "world": "world", "data": "data", "infra": "hardware", "hosting": "hosting"}
@@ -46,6 +47,8 @@ func _ready() -> void:
 	add_child(thumbs)
 	world = WorldView.new()
 	add_child(world)
+	_sounds.around.app = self
+	world.around.drops.flashed.connect(_sounds.around.flash)
 	world.picked.connect(_picked)
 	world.levelled.connect(func(): if screen == "campus": _dirty = true)
 	world.builder.changed.connect(func(): if screen == "campus": _dirty = true)
@@ -228,8 +231,10 @@ func _build_nav() -> void:
 	var list := Ui.col([], 0)
 	for group in NAV:
 		list.add_child(Ui.gap(5))
-		var g := Ui.text(group[0], {}, 12, Ui.FAINT)
-		list.add_child(g)
+		var inside := Ui.col([], 0)
+		var fold := _nav_fold(group[0], inside)
+		list.add_child(fold)
+		list.add_child(inside)
 		for it in group[1]:
 			var b := Button.new()
 			b.text = T.t(it[1])
@@ -241,7 +246,7 @@ func _build_nav() -> void:
 					b.draw_rect(Rect2(b.size.x - 2.5, 3, 2.5, b.size.y - 6), Ui.ACCENT))
 			b.add_theme_font_size_override("font_size", 14)
 			b.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, 6, Ui.ACCENT, Vector2(10, 3), 1))
-			list.add_child(b)
+			inside.add_child(b)
 			_nav[it[0]] = b
 	list.add_child(Ui.gap(10))
 	var foot := Ui.row([_nav_link("Save", func(): Game.act(Game.save(), "The game is saved.")), _nav_link("Settings", open_settings), _nav_link("Leave", _leave)], 2)
@@ -251,6 +256,32 @@ func _build_nav() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.add_child(list)
 	_nav_box.add_child(s)
+
+## The title of a group in the menu: a click folds it up, and the game remembers that.
+func _nav_fold(name: String, inside: Control) -> Button:
+	var b := Button.new()
+	b.text = T.t(name)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 12)
+	for k in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(k, Ui.box(Color.TRANSPARENT, 5, Color.TRANSPARENT, Vector2(0, 1)))
+	b.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, 5, Ui.ACCENT, Vector2(0, 1), 1))
+	for k in [["font_color", Ui.FAINT], ["font_hover_color", Ui.INK], ["font_pressed_color", Ui.INK], ["font_focus_color", Ui.FAINT]]:
+		b.add_theme_color_override(k[0], k[1])
+	inside.visible = not name in Game.settings.folded
+	b.draw.connect(func():
+		var at := Vector2(b.size.x - 12.0, b.size.y / 2.0)
+		var way := PackedVector2Array([at + Vector2(-4, -2), at + Vector2(0, 2), at + Vector2(4, -2)]) if inside.visible else PackedVector2Array([at + Vector2(-2, -4), at + Vector2(2, 0), at + Vector2(-2, 4)])
+		b.draw_polyline(way, Ui.FAINT, 1.5, true))
+	b.pressed.connect(func():
+		inside.visible = not inside.visible
+		if inside.visible:
+			Game.settings.folded.erase(name)
+		elif not name in Game.settings.folded:
+			Game.settings.folded.append(name)
+		Game.save_settings()
+		b.queue_redraw())
+	return b
 
 func _nav_link(name: String, action: Callable) -> Button:
 	var b := Ui.button(name, action)
@@ -262,7 +293,7 @@ func _nav_link(name: String, action: Callable) -> Button:
 	return b
 
 func _on(k: String) -> bool:
-	return k == screen or k == {"person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry"}.get(screen, "")
+	return k == screen or k == {"stock": "investors", "startups": "rivals", "person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry"}.get(screen, "")
 
 func _mark_nav() -> void:
 	for k in _nav:
@@ -450,6 +481,7 @@ func _busy() -> bool:
 
 func _process(delta: float) -> void:
 	world.covered = _overlay != null
+	_sounds.follow()
 	if not Game.running() or _holder == null:
 		return
 	_since += delta
@@ -464,6 +496,8 @@ func _process(delta: float) -> void:
 			_update_top()
 	elif Game.speed > 0 and _overlay == null and _since > 1.0 and not _busy():
 		redraw()
+	if _overlay == null and not world.builder.on and Game.w.co.over == "" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _busy():
+		_surprise()
 	if Game.w.co.over != "" and not _over_shown:
 		_over_shown = true
 		dialog("The company is gone", func(app: App, b: VBoxContainer):
@@ -478,6 +512,19 @@ func _process(delta: float) -> void:
 						app.close_dialog()
 						Game.save(), "main"))
 			b.add_child(Ui.row([Ui.button("Back to the title screen", app._leave, "main" if sum <= 0.0 else ""), Ui.button("Look at the figures", app.close_dialog)])))
+
+## Things that can't wait for a page to be opened: a difficult decision, or how the evening on the stage went.
+func _surprise() -> void:
+	if not Game.w.has("crisis") or not Game.w.has("promo"):
+		return
+	var c: Dictionary = Game.w.crisis
+	var p: Dictionary = Game.w.promo
+	if not c.open.is_empty() and int(c.told) != int(c.open.day):
+		c.told = int(c.open.day)
+		Showroom.crisis(self, Game.w)
+	elif int(p.told) == 1 and p.shows:
+		p.told = 0
+		Showroom.evening(self, Game.w, p.shows[0])
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not e.pressed or e.echo:
@@ -613,11 +660,16 @@ func open_settings() -> void:
 			Game.settings.scale = k
 			Game.save_settings()
 			app.fit())))
+		b.add_child(Ui.field("How fast years pass", Ui.pick({"calm": "Calm", "normal": "Normal", "quick": "Quick"}, Game.settings.pace, func(k):
+			Game.settings.pace = k
+			Game.save_settings()
+			app.redraw_dialog()), T.t("At full speed a year takes {n} minutes.", {"n": T.dec(365.0 / Game.DAYS_PER_SECOND[4] / Game.PACE[Game.settings.pace] / 60.0)})))
 		b.add_child(Ui.field("Graphics", Ui.pick({"high": "High", "medium": "Medium", "low": "Low"}, Game.settings.graphics, func(k):
 			Game.settings.graphics = k
 			Game.save_settings()
 			app.graphics()), "Lower settings run faster and keep a laptop cooler."))
-		for s in [["autosave", "Save by itself at the end of every month"], ["sounds", "Sounds"], ["motion", "People walk through the building"], ["edge", "The view moves when the mouse touches the edge of the window"]]:
+		b.add_child(Ui.row([Ui.field("Music", Ui.slider(Game.settings.music, func(v): Game.settings.music = v; Game.save_settings())), Ui.field("Sounds around the building", Ui.slider(Game.settings.ambience, func(v): Game.settings.ambience = v; Game.save_settings()))], 18))
+		for s in [["autosave", "Save by itself at the end of every month"], ["sounds", "Music and sounds"], ["motion", "People walk through the building"], ["edge", "The view moves when the mouse touches the edge of the window"]]:
 			b.add_child(Ui.check(s[1], Game.settings[s[0]], func(on: bool):
 				Game.settings[s[0]] = on
 				Game.save_settings()))

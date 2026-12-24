@@ -22,10 +22,6 @@ static func _product(app: App, w: Dictionary, p: Dictionary) -> Control:
 	var kind := Ui.soft("{kind}, {market}", {"kind": "=" + C.PRODUCT_KINDS[p.kind].name, "market": "=" + C.SEGMENTS[p.segment].name})
 	if p.stage == "building":
 		return Ui.panel([Ui.row([Ui.col([Ui.title(p.name), kind], 0), Ui.chip("Being built", Ui.SERIES[2])]), Ui.meter("Progress", T.pct(p.work_done / p.work), p.work_done / p.work, Ui.SERIES[2])])
-	var versions := {}
-	for m in w.models:
-		if not m.retired:
-			versions[int(m.id)] = "%s %s (%s)" % [m.name, m.version, T.dec(m.capability, 0)]
 	var pricing := {}
 	for k in C.PRICING:
 		if Products.pricing_open(w, k) or k == p.pricing:
@@ -38,11 +34,14 @@ static func _product(app: App, w: Dictionary, p: Dictionary) -> Control:
 		["Quality", T.dec(Products.quality(w, p), 0), T.t("usability {n}", {"n": T.dec(p.ux, 0)})],
 		["Awareness", T.pct(p.awareness), T.t("{n} choose it", {"n": T.pct(p.conversion, 1)})],
 		["Requests a day", T.short(p.usage), T.t("simulated")]])
-	var controls := Ui.row([
+	var controls: Control = Ui.row([
 		Ui.field("Price a month", Ui.number(p.price, 0.5, 100000, maxf(0.5, snappedf(p.price * 0.05, 0.5)), func(v): Game.act(Products.change_price(w, id, v))), T.t("Customers expect about {n}.", {"n": T.money(Products.usual_price(p))})),
 		Ui.field("Pricing model", Ui.pick(pricing, p.pricing, func(k): Game.act(Products.change_pricing(w, id, k))), C.PRICING[p.pricing].text),
-		Ui.field("Runs on", Ui.pick(versions, int(p.model), func(k): Game.act(Products.change_model(w, id, k), "The product now runs on that model.")), "You can go back to an earlier version at any time.")], 18)
+		Ui.col([Chooser.field(app, w, "Runs on", int(p.model), {"segment": p.segment, "title": T.t("Which model should {name} run on?", {"name": p.name})}, func(k): Wires.release(app, w, p, k)),
+			Ui.check("Take new versions by itself", p.get("follow", false), func(on): Game.act(Products.set_follow(w, id, on)))], 4)], 18)
 	var charts := Screens.two(Ui.col([Ui.strong("Customers"), Chart.lines(Screens.one("Customers", h.map(func(x): return x.customers)), Screens.month_labels(h), T.short, 130.0)], 4), Ui.col([Ui.strong("Satisfaction"), Chart.lines(Screens.one("Satisfaction", h.map(func(x): return x.satisfaction), Ui.SERIES[2]), Screens.month_labels(h), func(v): return T.dec(v, 0), 130.0)], 4))
+	if p.has("roll"):
+		controls = Ui.col([controls, Wires.rolling(w, p)], 10)
 	return Ui.panel([Ui.row([Ui.col([Ui.title(p.name), kind], 0), Ui.button("Discontinue", func(): app.confirm("Discontinue {name}?", "All its customers leave, and the company's reputation suffers. This can't be undone.", "Discontinue", func(): Game.act(Products.retire(w, id)), {"name": p.name}), "danger")]), figures, controls, charts], 18, 14)
 
 static func create(app: App, w: Dictionary, kind := "") -> void:
@@ -83,9 +82,6 @@ static func create(app: App, w: Dictionary, kind := "") -> void:
 		var seg: Dictionary = C.SEGMENTS[f.segment]
 		if f.price <= 0.0:
 			f.price = Market.worth(f.segment) * C.PRODUCT_KINDS[f.kind].worth
-		var versions := {}
-		for m in usable:
-			versions[int(m.id)] = "%s %s (%s)" % [m.name, m.version, T.dec(m.capability, 0)]
 		var pricing := {}
 		for k in C.PRICING:
 			if Products.pricing_open(w, k):
@@ -94,7 +90,7 @@ static func create(app: App, w: Dictionary, kind := "") -> void:
 		b.add_child(Ui.row([Ui.field("Market", Ui.pick(markets, f.segment, func(k): f.segment = k; f.price = 0.0; a.redraw_dialog())), Ui.field("Kind of product", Ui.pick(kinds, f.kind, func(k): f.kind = k; f.price = 0.0; a.redraw_dialog()), C.PRODUCT_KINDS[f.kind].text)], 16))
 		var m := Rnd.model(w, f.model)
 		b.add_child(Ui.soft("{who}. They expect a capability of at least {tech} and pay about {price} a month.", {"who": "=" + seg.who, "tech": T.dec(seg.tech, 0), "price": T.money(Market.worth(f.segment) * C.PRODUCT_KINDS[f.kind].worth)}))
-		b.add_child(Ui.row([Ui.field("Runs on", Ui.pick(versions, f.model, func(k): f.model = k; a.redraw_dialog()), "This model is too weak for that market." if Models.fit(m, f.segment) < seg.tech - 2.0 else T.t("Suits this market with {n} points.", {"n": T.dec(Models.fit(m, f.segment), 0)})), Ui.field("Pricing model", Ui.pick(pricing, f.pricing, func(k): f.pricing = k; a.redraw_dialog()), C.PRICING[f.pricing].text)], 16))
+		b.add_child(Ui.row([Chooser.field(a, w, "Runs on", int(f.model), {"segment": f.segment}, func(k): f.model = k; a.redraw_dialog(), "This model is too weak for that market." if Models.fit(m, f.segment) < seg.tech - 2.0 else T.t("Suits this market with {n} points.", {"n": T.dec(Models.fit(m, f.segment), 0)})), Ui.field("Pricing model", Ui.pick(pricing, f.pricing, func(k): f.pricing = k; a.redraw_dialog()), C.PRICING[f.pricing].text)], 16))
 		b.add_child(Ui.field("Price a month", Ui.number(f.price, 0.5, 100000, maxf(0.5, snappedf(Market.worth(f.segment) * 0.05, 0.5)), func(v): f.price = v)))
 		b.add_child(Ui.button("Start building", func():
 			if Game.act(Products.create(w, f.name if f.name.strip_edges() != "" else T.t(C.PRODUCT_KINDS[f.kind].name), f.kind, f.segment, f.model, f.pricing, f.price), "The team starts building."):

@@ -3,7 +3,7 @@ extends RefCounted
 ## One saved game: a plain dictionary. World.tick() moves it on by one day;
 ## the systems in this folder change it; nothing here touches the screen.
 
-const VERSION := 6
+const VERSION := 8
 
 static func create(opts: Dictionary) -> Dictionary:
 	var diff: Dictionary = C.DIFFICULTY[opts.get("difficulty", "standard")]
@@ -16,7 +16,7 @@ static func create(opts: Dictionary) -> Dictionary:
 		"era": {"size": Era.size, "price": Era.price, "data": Era.data},
 		"co": {"name": _clean(opts.get("name", "Untitled AI"), 28), "founder": _clean(opts.get("founder", "Founder"), 28), "about": _clean(opts.get("about", ""), 140), "color": opts.get("color", "257de0"), "mark": int(opts.get("mark", 0)),
 			"region": region, "focus": opts.get("focus", "general"), "founded": 0, "stage": 0, "reputation": 5.0, "valuation": 0.0, "over": ""},
-		"staff": [], "candidates": [], "vacancies": [], "depts": Staff.fresh_depts(), "fin": Fin.fresh(diff.cash), "infra": Infra.fresh(), "energy": Energy.fresh(), "rnd": Rnd.fresh(),
+		"staff": [], "candidates": [], "vacancies": [], "depts": Staff.fresh_depts(), "fin": Fin.fresh(diff.cash), "infra": Infra.fresh(), "energy": Energy.fresh(), "cloud": Cloud.fresh(), "ops": Ops.fresh(), "net": Net.fresh(), "chips": Chips.fresh(), "tasks": Tasks.fresh(), "stock": Stock.fresh(), "startups": Startups.fresh(), "promo": Promo.fresh(), "crisis": Crisis.fresh(), "rnd": Rnd.fresh(),
 		"programs": [], "models": [], "products": [], "rivals": [], "market": {}, "contracts": [], "events": [], "event_days": {}, "invest": Invest.fresh(), "auto": Auto.fresh(),
 		"datasets": [], "data_jobs": [], "data_offers": [], "runs": [], "benchmarks": [], "deployments": [], "outages": [], "api_stats": [], "transactions": [],
 		"campus": {}, "news": [], "guide": {"on": bool(opts.get("guide", false)), "step": 0, "seen": [], "base": {}}, "timeline": [], "weeks": [], "awards": {}, "stats": {"projects": 0, "failed": 0, "contracts": 0, "stable": 0},
@@ -81,7 +81,7 @@ static func mod(w: Dictionary, key: String) -> float:
 		m *= e.mods.get(key, 1.0)
 	return m
 
-static func news(w: Dictionary, kind: String, text: String, vars: Dictionary) -> void:
+static func news(w: Dictionary, kind: String, text: String, vars := {}) -> void:
 	w.news.push_front({"id": id(w), "day": w.day, "kind": kind, "text": text, "vars": vars})
 	if w.news.size() > 300:
 		w.news.pop_back()
@@ -124,23 +124,37 @@ static func tick(w: Dictionary) -> void:
 	Infra.daily(w)
 	Products.daily(w)
 	Hosting.daily(w)
+	Ops.daily(w)
+	Cloud.daily(w)
+	Chips.daily(w)
 	Market.daily(w)
 	Contracts.daily(w)
 	Invest.daily(w)
+	Stock.daily(w)
+	Startups.daily(w)
+	Promo.daily(w)
+	Crisis.daily(w)
 	Fin.daily(w)
 	w.co.reputation *= 0.99975 # fame fades unless it is earned again
 	if int(w.day) % 7 == 0:
 		Staff.weekly(w)
 		Infra.weekly(w)
+		Ops.weekly(w)
+		Cloud.weekly(w)
+		Net.weekly(w)
+		Startups.weekly(w)
 		Rivals.weekly(w)
 		Contracts.weekly(w)
 		Events.weekly(w)
+		Crisis.weekly(w)
 		Auto.weekly(w)
 		_week(w)
 	if is_month_end(int(w.day)):
 		Era.age(w)
 		Rivals.monthly(w)
 		Contracts.month(w)
+		Cloud.monthly(w)
+		Chips.monthly(w)
 		Fin.close_month(w)
 		Products.monthly(w)
 		Hosting.monthly(w)
@@ -148,6 +162,7 @@ static func tick(w: Dictionary) -> void:
 		Data.monthly(w)
 		Staff.monthly(w)
 		Invest.monthly(w)
+		Stock.monthly(w)
 		Progress.monthly(w)
 		Energy.monthly(w)
 		w.auto.spent = 0.0
@@ -177,8 +192,21 @@ static func migrate(w: Dictionary) -> Dictionary:
 	Era.use(w)
 	if int(w.version) < 6:
 		_to_6(w)
+	if int(w.version) < 7: # rivals begin to fight back; nobody is alarmed on the first day
+		w.co["alarm"] = 0.0
+		news(w, "company", "The game was updated: rivals now fight back when you lead, and looking after many customers costs money.", {})
+	if int(w.version) < 8:
+		_to_8(w)
 	w.version = VERSION
 	return w
+
+## Version 8: tenants, single machines that fail, the network, own chips, tasks, the stock
+## exchange, start-ups, marketing and decisions. A known company already has a brand.
+static func _to_8(w: Dictionary) -> void:
+	w.merge({"cloud": Cloud.fresh(), "ops": Ops.fresh(), "net": Net.fresh(), "chips": Chips.fresh(), "tasks": Tasks.fresh(), "stock": Stock.fresh(), "startups": Startups.fresh(), "promo": Promo.fresh(), "crisis": Crisis.fresh()})
+	w.promo.brand = w.co.reputation * 0.3
+	w.crisis.last = int(w.day)
+	news(w, "company", "The game was updated: tenants, repairs, a world network, your own chips, tasks for people, the stock exchange, start-ups, marketing and difficult decisions are new.", {})
 
 ## Version 6 counts heat and electricity in kilowatts. What stands goes on running as it did.
 static func _to_6(w: Dictionary) -> void:
@@ -273,6 +301,10 @@ static func validate(w: Dictionary) -> String:
 		return "missing: campus"
 	if int(w.version) >= 6 and not w.has("energy"):
 		return "missing: energy"
+	if int(w.version) >= 8:
+		for k in ["cloud", "ops", "net", "chips", "tasks", "stock", "startups", "promo", "crisis"]:
+			if not w.has(k):
+				return "missing: " + k
 	if int(w.version) >= 2:
 		for k in NEW_IN_2:
 			if not w.has(k):

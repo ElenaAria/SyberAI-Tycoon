@@ -1,31 +1,31 @@
 class_name Sounds
 extends Node
-## Three short tones, made in code: done, not possible, and news.
+## Short tones for what the player does, the music, and what is heard around.
 
+var music := Music.new()
+var around := Ambience.new()
 var _tones := {}
 var _player := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	_player.volume_db = -16.0
 	add_child(_player)
-	_tones = {"good": _tone([523.0, 784.0]), "bad": _tone([233.0, 196.0]), "news": _tone([659.0])}
-
-func _tone(notes: Array) -> AudioStreamWAV:
-	var rate := 22050
-	var data := PackedByteArray()
-	for n in notes:
-		var length := int(rate * 0.11)
-		for i in length:
-			var fade: float = pow(1.0 - float(i) / length, 2.0) * minf(1.0, i / 60.0)
-			data.resize(data.size() + 2)
-			data.encode_s16(data.size() - 2, int(sin(TAU * n * i / rate) * fade * 22000.0))
-	var s := AudioStreamWAV.new()
-	s.format = AudioStreamWAV.FORMAT_16_BITS
-	s.mix_rate = rate
-	s.data = data
-	return s
+	_tones = {"good": Synth.wav(Synth.tones([523.0, 784.0])), "bad": Synth.wav(Synth.tones([233.0, 196.0])), "news": Synth.wav(Synth.tones([659.0]))}
+	add_child(music)
+	add_child(around)
 
 func play(kind: String) -> void:
 	if Game.settings.sounds and DisplayServer.get_name() != "headless":
 		_player.stream = _tones[kind]
 		_player.play()
+
+## The music follows what happens in the company.
+func follow() -> void:
+	if not Game.running():
+		music.turn("calm")
+	elif Game.w.fin.cash < 0.0 or not Game.w.get("crisis", {}).get("open", {}).is_empty():
+		music.turn("worry")
+	elif Game.speed == 0:
+		music.turn("calm")
+	else:
+		music.turn("night" if Energy.season(Game.w.co.region, int(Game.w.day)) == "winter" else "work")

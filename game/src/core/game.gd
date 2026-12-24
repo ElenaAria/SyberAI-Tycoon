@@ -7,14 +7,15 @@ signal said(text: String, bad: bool) ## a short message for the player
 signal opened ## a company was started or loaded
 signal alert(news: Dictionary) ## news worth showing at once
 
-const DAYS_PER_SECOND := [0.0, 0.0134, 0.6, 2.0, 7.0] # the first is slow enough to watch a working day
+const DAYS_PER_SECOND := [0.0, 0.0134, 0.35, 1.0, 3.0] # the first is slow enough to watch a working day
+const PACE := {"calm": 0.55, "normal": 1.0, "quick": 2.3} # how fast years pass, from the settings
 const LOUD := ["alert", "award", "company", "models", "products", "finance", "research", "data"]
 
 var w := {}
 var slot := ""
 var speed := 0
 var last_speed := 2
-var settings := {"lang": "", "autosave": true, "sounds": true, "motion": true, "edge": true, "scale": 0.0, "graphics": "high", "guided": false}
+var settings := {"lang": "", "autosave": true, "sounds": true, "motion": true, "edge": true, "scale": 0.0, "graphics": "high", "guided": false, "pace": "normal", "music": 0.5, "ambience": 0.6, "folded": []}
 var data_dir := ""
 var _time := 0.0
 var _last_news := 0
@@ -74,7 +75,7 @@ func running() -> bool:
 func _process(delta: float) -> void:
 	if speed == 0 or w.is_empty():
 		return
-	_time += minf(delta, 0.25) * DAYS_PER_SECOND[speed]
+	_time += minf(delta, 0.25) * DAYS_PER_SECOND[speed] * (PACE.get(settings.pace, 1.0) if speed > 1 else 1.0)
 	var n := 0
 	while _time >= 1.0 and n < 4:
 		_time -= 1.0
