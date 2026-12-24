@@ -32,6 +32,7 @@ const TIPS := [
 	{"id": "outage", "go": "hosting", "name": "A service is down", "text": "Customers can't use it. Restarting is free but often doesn't help; moving to rented computing nearly always works."},
 	{"id": "heat", "go": "energy", "name": "A server room gets hot", "text": "Its cards slow down, and above 42 degrees they switch off. Build more cooling, or let the cards work in economy mode."},
 	{"id": "money", "go": "finance", "name": "Money gets short", "text": "Loans are in Finance, shares are sold to investors. Renting less computing saves money at once."},
+	{"id": "mole", "go": "guard", "name": "Somebody here talks", "text": "A rival knows what only six people can know. Follow the clues, cross out who doesn't fit, and be sure before you accuse anybody."},
 	{"id": "contract", "go": "contracts", "name": "A client asks for you", "text": "Contracts pay a part when you sign and the rest on delivery. They help a young company through its first year."},
 	{"id": "again", "go": "models", "name": "Rivals don't wait", "text": "Customers leave when others have better models. Start a new version: it builds on the last one and needs less time."},
 	{"id": "stage", "go": "infra", "name": "A new stage", "text": "New departments, markets, hardware and investors are open now. A larger office has room for GPU rooms and more people."},
@@ -46,6 +47,19 @@ const TIPS := [
 	{"id": "net", "go": "net", "name": "Far away customers wait", "text": "Lines between your buildings and small stations near the customers make answers arrive sooner, and protect you from attacks."},
 	{"id": "chips", "go": "chips", "name": "A chip of your own", "text": "Your team is good enough to design one. It costs a lot before the first one works, and little for every one after that."},
 	{"id": "stock", "go": "stock", "name": "The stock exchange is waiting", "text": "The company has everything the exchange asks for. A listing brings more money than any investor, and strangers who judge you every three months."},
+	{"id": "race", "go": "race", "name": "The last race", "text": "Laboratories want to build a mind that is better than people at everything. Look at it before you decide whether to take part."},
+	{"id": "founder", "go": "founder", "name": "You have learned something", "text": "Spend your points of experience on your own page. There you also decide how hard you work, and what you do besides."},
+	{"id": "talk", "go": "models", "name": "Talk to your model", "text": "Open a model and ask it something. You hear how good it is, and may find a fault before your customers do."},
+	{"id": "social", "go": "social", "name": "People write about you", "text": "Answer them, or let the team do it. The right tone brings customers, the wrong one brings a storm."},
+	{"id": "guard", "go": "guard", "name": "Lock the door", "text": "The better your models, the more strangers would like to have them. A few measures stop most of them."},
+	{"id": "former", "go": "former", "name": "They haven't forgotten you", "text": "Former colleagues travel, work for others or found companies. Call them now and then: some come back."},
+	{"id": "looks", "go": "campus", "name": "Give your building a face", "text": "Press Build, then Looks: walls, roof and a sign with your name. In Furniture there is a garden as well."},
+	{"id": "arena", "go": "arena", "name": "A tournament of models", "text": "Four times a year, eight models compete in front of everybody. Winning makes you known."},
+	{"id": "life", "go": "life", "name": "More than desks", "text": "Free lunch, days at home, parties, and perhaps a cat: what people find here decides whether they stay."},
+	{"id": "pacts", "go": "pacts", "name": "Protect your ideas", "text": "What your laboratory finds can become a patent. Then others pay for it, or have to do without."},
+	{"id": "state", "go": "state", "name": "The state has plans", "text": "Parliament debates a law, or the government wants something built. You can have a say in both."},
+	{"id": "abroad", "go": "infra", "name": "An office of your own abroad", "text": "You already sell in another region. With a building there you find people who know its customers."},
+	{"id": "robots", "go": "robots", "name": "Your model could get hands", "text": "The world is ready for robots. One of your models can be the brain of the first one."},
 	{"id": "auto", "go": "autonomy", "name": "Helpers for daily work", "text": "Your results unlocked autonomy: managers may do some things by themselves. You choose which, and how much they may spend."},
 ]
 const UNITS := 8.0
@@ -172,7 +186,7 @@ func _got_it() -> void:
 	_tip = {}
 	_next = 0.0
 
-func _due(w: Dictionary, id: String) -> bool:
+static func _due(w: Dictionary, id: String) -> bool:
 	match id:
 		"outage": return w.outages.any(func(o): return o.state == "open")
 		"money": return Fin.runway(w) < 7.0
@@ -189,9 +203,23 @@ func _due(w: Dictionary, id: String) -> bool:
 		"contract": return w.contracts.any(func(c): return c.stage == "offer")
 		"again": return w.programs.is_empty() and w.models.size() == 1 and int(w.day) - int(w.models[0].day) > 60
 		"stage": return int(w.co.stage) >= 1
-		"full": return Centre.in_office(w) >= Campus.desk_room(w) - 1
+		"full": return Life.desks(w) >= Campus.desk_room(w) - 1
 		"centre": return int(w.co.stage) >= 2 and w.infra.sites.is_empty()
 		"auto": return int(w.auto.unlocked) >= 1
+		"mole": return not w.guard.mole.is_empty() and w.guard.mole.known
+		"social": return w.social.posts.size() >= 3
+		"guard": return int(w.co.stage) >= 1 and w.guard.on.is_empty() and Guard.danger(w) > 0.03
+		"former": return w.alumni.size() >= 3
+		"looks": return int(w.co.stage) >= 1 and Style.beauty(w) < 0.1 and w.fin.cash > 60000.0
+		"race": return Race.opened(w) and int(w.race.on) == 0 and w.race.end == ""
+		"founder": return Founder.points(w) > 0
+		"talk": return int(w.talk.rated) == 0 and w.models.any(func(m): return int(w.day) - int(m.day) > 20)
+		"arena": return int(w.arena.model) == 0 and int(w.arena.next) - int(w.day) in range(10, 60) and w.models.size() > 0 and w.fin.cash > Arena.fee(w) * 8.0
+		"life": return w.staff.size() >= 9
+		"pacts": return int(w.co.stage) >= 1 and not Pacts.able(w).is_empty() and w.pacts.mine.is_empty()
+		"state": return int(w.co.stage) >= 1 and (not w.nation.bill.is_empty() or not w.nation.project.is_empty())
+		"abroad": return int(w.co.stage) >= Abroad.STAGE and w.infra.regions.size() > 1 and w.branches.is_empty()
+		"robots": return int(w.co.stage) >= Robots.STAGE and not Robots.open_kinds(w).is_empty() and w.robots.made.is_empty() and w.robots.project.is_empty()
 	return false
 
 func _advance(cheer: bool) -> void:

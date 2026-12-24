@@ -89,7 +89,7 @@ static func rival(app: App, w: Dictionary, id: String) -> Control:
 		acts.append(Ui.disabled(Ui.button("Buy for {price}", func(): app.confirm("Buy {name}?", "It costs {price}. Most of its customers come along in markets where you have a product.", "Buy the company", func():
 			if Game.act(Rivals.acquire(w, id)):
 				app.go("rivals"), {"name": r.name, "price": T.money(Rivals.acquisition_price(r))}), "main", {"price": T.money(Rivals.acquisition_price(r))}), "That company is too large to buy." if r.valuation > w.co.valuation * 0.5 else ""))
-	return Ui.col([Ui.row([Ui.mark((C.RIVALS + C.GIANTS).find(d), Color(d.color), 44), Screens.head(r.name, d.about, acts)], 14),
+	return Ui.col([Ui.row([Ui.mark((C.RIVALS + C.GIANTS + C.SPINOFFS).find(d), Color(d.color), 44), Screens.head(r.name, d.about, acts)], 14),
 		Ui.figures([["Company value", T.money(r.valuation), T.t("founded {n}", {"n": int(d.founded)})], ["Monthly revenue", T.money(income), T.t("costs {n}", {"n": T.money(Rivals.costs(w, r))})], ["Cash", T.money(r.cash), ""], ["Best model", T.dec(r.cap, 0), Models.full_name(r.models[-1])], ["People", T.num(r.staff), T.t("{n} researchers", {"n": T.num(Rivals.researchers(r))})], ["Computing", T.short(r.gpu), T.t("units")]]),
 		Screens.two(Ui.section("Why it stands where it stands", why.map(func(s): return Ui.para(s)) + [Ui.soft("Strategy: {name}", {"name": "=" + C.STRATEGY[d.strategy].name})]), Ui.section("Next model", [Ui.meter("Now: {phase}", T.pct(minf(1.0, r.progress)), r.progress, Ui.SERIES[6], {"phase": "=" + Rivals.phase(r)}), Ui.soft("Rivals show only rough progress; surprises happen."), Ui.button("Test its model", func(): app.ui_state.bench_r = id; app.go("bench"), "link")])),
 		Screens.two(Ui.section("Capability", [Chart.lines(Screens.one("Capability", h.map(func(x): return x.cap)), Screens.month_labels(h), func(v): return T.dec(v, 0))]), Ui.section("Monthly revenue", [Chart.lines(Screens.one("Monthly revenue", h.map(func(x): return x.income)), Screens.month_labels(h), T.money)])),
@@ -100,7 +100,7 @@ static func events(app: App, w: Dictionary) -> Control:
 	var page := Ui.col([Screens.head("World events", "They change prices, demand and moods for everyone, not only for you.")], 16)
 	var hard: Dictionary = Crisis.of(w).open
 	if hard:
-		page.add_child(Ui.section(Crisis.LIST[hard.id].name, [Ui.para(Crisis.LIST[hard.id].text, hard.vars), Ui.button("Decide", func(): Showroom.crisis(app, w), "main")]))
+		page.add_child(Ui.section(Crisis.info(hard.id).name, [Ui.para(Crisis.info(hard.id).text, hard.vars), Ui.button("Decide", func(): Showroom.crisis(app, w), "main")]))
 	if w.events.is_empty():
 		page.add_child(Ui.panel([Ui.soft("The world is calm at the moment.")]))
 	for e in w.events:

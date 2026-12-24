@@ -60,6 +60,9 @@ func show_kind(k: String, few := false) -> void:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if k in ["rain", "storm"] else BaseMaterial3D.BILLBOARD_ENABLED
 	m.billboard_keep_scale = true
 	m.disable_receive_shadows = true
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA # nothing right in front of the lens
+	m.distance_fade_min_distance = 5.0
+	m.distance_fade_max_distance = 14.0
 	if k in ["snow", "deep", "sand"]:
 		m.albedo_texture = _soft()
 	quad.material = m

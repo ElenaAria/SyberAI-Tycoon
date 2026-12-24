@@ -3,11 +3,13 @@ extends RefCounted
 ## One saved game: a plain dictionary. World.tick() moves it on by one day;
 ## the systems in this folder change it; nothing here touches the screen.
 
-const VERSION := 8
+const VERSION := 10
 
 static func create(opts: Dictionary) -> Dictionary:
 	var diff: Dictionary = C.DIFFICULTY[opts.get("difficulty", "standard")]
 	var first := clampi(int(opts.get("start", Era.LAST)), Era.FIRST, Era.LAST)
+	if int(opts.get("start", 0)) == Era.FUTURE:
+		first = Era.FUTURE
 	Era.turn(first, 0)
 	var region: String = opts.get("region", "anatolia")
 	var w := {
@@ -16,7 +18,7 @@ static func create(opts: Dictionary) -> Dictionary:
 		"era": {"size": Era.size, "price": Era.price, "data": Era.data},
 		"co": {"name": _clean(opts.get("name", "Untitled AI"), 28), "founder": _clean(opts.get("founder", "Founder"), 28), "about": _clean(opts.get("about", ""), 140), "color": opts.get("color", "257de0"), "mark": int(opts.get("mark", 0)),
 			"region": region, "focus": opts.get("focus", "general"), "founded": 0, "stage": 0, "reputation": 5.0, "valuation": 0.0, "over": ""},
-		"staff": [], "candidates": [], "vacancies": [], "depts": Staff.fresh_depts(), "fin": Fin.fresh(diff.cash), "infra": Infra.fresh(), "energy": Energy.fresh(), "cloud": Cloud.fresh(), "ops": Ops.fresh(), "net": Net.fresh(), "chips": Chips.fresh(), "tasks": Tasks.fresh(), "stock": Stock.fresh(), "startups": Startups.fresh(), "promo": Promo.fresh(), "crisis": Crisis.fresh(), "rnd": Rnd.fresh(),
+		"staff": [], "candidates": [], "vacancies": [], "depts": Staff.fresh_depts(), "fin": Fin.fresh(diff.cash), "infra": Infra.fresh(), "energy": Energy.fresh(), "cloud": Cloud.fresh(), "ops": Ops.fresh(), "net": Net.fresh(), "chips": Chips.fresh(), "tasks": Tasks.fresh(), "stock": Stock.fresh(), "startups": Startups.fresh(), "promo": Promo.fresh(), "crisis": Crisis.fresh(), "race": Race.fresh(), "talk": Talk.fresh(), "robots": Robots.fresh(), "founder": Founder.fresh(), "life": Life.fresh(), "branches": [], "pacts": Pacts.fresh(), "nation": Nation.fresh(), "arena": Arena.fresh(), "album": [], "alumni": [], "social": Social.fresh(), "guard": Guard.fresh(), "rnd": Rnd.fresh(),
 		"programs": [], "models": [], "products": [], "rivals": [], "market": {}, "contracts": [], "events": [], "event_days": {}, "invest": Invest.fresh(), "auto": Auto.fresh(),
 		"datasets": [], "data_jobs": [], "data_offers": [], "runs": [], "benchmarks": [], "deployments": [], "outages": [], "api_stats": [], "transactions": [],
 		"campus": {}, "news": [], "guide": {"on": bool(opts.get("guide", false)), "step": 0, "seen": [], "base": {}}, "timeline": [], "weeks": [], "awards": {}, "stats": {"projects": 0, "failed": 0, "contracts": 0, "stable": 0},
@@ -37,6 +39,8 @@ static func create(opts: Dictionary) -> Dictionary:
 			e.skills = Staff.FOUNDER.duplicate() if w.cfg.solo else {"leadership": 58.0, "product": 45.0, "sales": 35.0}
 			e.look = 0
 		w.staff.append(e)
+	if int(opts.get("look", 0)) > 0:
+		Founder.settle(w, int(opts.look), opts.get("past", "open"))
 	for id in w.depts:
 		w.depts[id].budget = Staff.recommended(w, id)
 	w.depts.executive.manager = w.staff[0].id
@@ -72,11 +76,13 @@ static func id(w: Dictionary) -> int:
 static func fame(w: Dictionary, change: float) -> void:
 	if change > 0.0:
 		change *= clampf(1.05 - w.co.reputation / 100.0, 0.04, 1.0)
+	else:
+		change *= 1.0 - Founder.fx(w, "shield")
 	w.co.reputation = clampf(w.co.reputation + change, 0.0, 100.0)
 
 ## All active events' multipliers for one key.
 static func mod(w: Dictionary, key: String) -> float:
-	var m := 1.0
+	var m := Nation.mod(w, key)
 	for e in w.events:
 		m *= e.mods.get(key, 1.0)
 	return m
@@ -117,6 +123,14 @@ static func tick(w: Dictionary) -> void:
 	w.day = int(w.day) + 1
 	Era.use(w)
 	Era.daily(w)
+	Founder.daily(w)
+	Life.daily(w)
+	Abroad.daily(w)
+	Pacts.daily(w)
+	Nation.daily(w)
+	Arena.daily(w)
+	Social.daily(w)
+	Guard.daily(w)
 	Staff.daily(w)
 	Rnd.daily(w)
 	Data.daily(w)
@@ -127,6 +141,7 @@ static func tick(w: Dictionary) -> void:
 	Ops.daily(w)
 	Cloud.daily(w)
 	Chips.daily(w)
+	Robots.daily(w)
 	Market.daily(w)
 	Contracts.daily(w)
 	Invest.daily(w)
@@ -134,10 +149,12 @@ static func tick(w: Dictionary) -> void:
 	Startups.daily(w)
 	Promo.daily(w)
 	Crisis.daily(w)
+	Race.daily(w)
 	Fin.daily(w)
 	w.co.reputation *= 0.99975 # fame fades unless it is earned again
 	if int(w.day) % 7 == 0:
 		Staff.weekly(w)
+		Life.weekly(w)
 		Infra.weekly(w)
 		Ops.weekly(w)
 		Cloud.weekly(w)
@@ -147,6 +164,7 @@ static func tick(w: Dictionary) -> void:
 		Contracts.weekly(w)
 		Events.weekly(w)
 		Crisis.weekly(w)
+		Guard.weekly(w)
 		Auto.weekly(w)
 		_week(w)
 	if is_month_end(int(w.day)):
@@ -155,6 +173,7 @@ static func tick(w: Dictionary) -> void:
 		Contracts.month(w)
 		Cloud.monthly(w)
 		Chips.monthly(w)
+		Robots.monthly(w)
 		Fin.close_month(w)
 		Products.monthly(w)
 		Hosting.monthly(w)
@@ -163,6 +182,13 @@ static func tick(w: Dictionary) -> void:
 		Staff.monthly(w)
 		Invest.monthly(w)
 		Stock.monthly(w)
+		Race.monthly(w)
+		Pacts.monthly(w)
+		Album.monthly(w)
+		Alumni.monthly(w)
+		Guard.monthly(w)
+		Style.monthly(w)
+		Nation.monthly(w)
 		Progress.monthly(w)
 		Energy.monthly(w)
 		w.auto.spent = 0.0
@@ -197,8 +223,33 @@ static func migrate(w: Dictionary) -> Dictionary:
 		news(w, "company", "The game was updated: rivals now fight back when you lead, and looking after many customers costs money.", {})
 	if int(w.version) < 8:
 		_to_8(w)
+	if int(w.version) < 9:
+		_to_9(w)
+	if int(w.version) < 10:
+		_to_10(w)
 	w.version = VERSION
 	return w
+
+## Version 10: former colleagues, social media, hackers and moles, the look of buildings, and markets that open after 2036.
+static func _to_10(w: Dictionary) -> void:
+	w.merge({"alumni": [], "social": Social.fresh(), "guard": Guard.fresh()})
+	w.guard.next = int(w.day) + 200
+	for id in C.SEGMENTS:
+		if not w.market.has(id):
+			w.market[id] = {"id": id, "accounts": C.SEGMENTS[id].accounts * Era.reach(id, Era.year), "unserved": 0.0, "demand": 1.0, "history": []}
+			w.market[id].unserved = w.market[id].accounts
+	news(w, "company", "The game was updated: the menu is shorter and has a search, people who leave don't disappear, others write about you, somebody may listen at the door, and your building can have a face of its own. After 2040, look up.", {})
+
+## Version 9: the race for a mind above ours, talking with models, robots, a founder with
+## habits, life in the office, offices abroad, patents and pacts, the state, the arena.
+static func _to_9(w: Dictionary) -> void:
+	w.merge({"race": Race.fresh(), "talk": Talk.fresh(), "robots": Robots.fresh(), "founder": Founder.fresh(), "life": Life.fresh(), "branches": [], "pacts": Pacts.fresh(), "nation": Nation.fresh(), "arena": Arena.fresh(), "album": []})
+	var day := int(w.day)
+	w.founder.fame = clampf(w.co.reputation * 0.4, 0.0, 40.0) # people know who built this company
+	w.nation.vote += day
+	w.nation.next += day
+	w.arena.next += day
+	news(w, "company", "The game was updated: robots, the arena, offices abroad, patents and pacts, laws and elections, life in the office and talks with your own models are new. And one day, the last race begins.", {})
 
 ## Version 8: tenants, single machines that fail, the network, own chips, tasks, the stock
 ## exchange, start-ups, marketing and decisions. A known company already has a brand.
@@ -305,13 +356,21 @@ static func validate(w: Dictionary) -> String:
 		for k in ["cloud", "ops", "net", "chips", "tasks", "stock", "startups", "promo", "crisis"]:
 			if not w.has(k):
 				return "missing: " + k
+	if int(w.version) >= 9:
+		for k in ["race", "talk", "robots", "founder", "life", "branches", "pacts", "nation", "arena", "album"]:
+			if not w.has(k):
+				return "missing: " + k
+	if int(w.version) >= 10:
+		for k in ["alumni", "social", "guard"]:
+			if not w.has(k):
+				return "missing: " + k
 	if int(w.version) >= 2:
 		for k in NEW_IN_2:
 			if not w.has(k):
 				return "missing: " + k
 		if not w.infra.has("servers") or not w.rivals.all(func(r): return r.has("models")):
 			return "incomplete"
-	if w.staff.is_empty() or w.rivals.is_empty() or w.market.size() != C.SEGMENTS.size() or w.depts.size() != C.DEPTS.size():
+	if w.staff.is_empty() or w.rivals.is_empty() or C.SEGMENTS.keys().any(func(k): return not w.market.has(k) and (int(w.version) >= 10 or k != "space")) or w.depts.size() != C.DEPTS.size():
 		return "incomplete"
 	if not is_finite(w.fin.cash):
 		return "bad numbers"

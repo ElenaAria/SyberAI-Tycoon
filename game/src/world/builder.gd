@@ -81,6 +81,8 @@ func close() -> void:
 	view.building.low = false
 	view.crowd.visible = true
 	view._key = ""
+	if Game.w.is_empty(): # the game itself is being left
+		return
 	view.level = mini(view.level, Campus.floors(_real()) - 1)
 	view.choose("", 0)
 	view.sync(Game.w)
@@ -93,6 +95,12 @@ func order() -> bool:
 		close()
 	Game.act(err, "The building work is done.")
 	return err == ""
+
+## A blueprint of the player's own costs nothing and is kept at once, whatever becomes of the plan.
+func keep(p: Dictionary) -> void:
+	for c in [_real(), draft] + _undo + _redo:
+		c.get_or_add("blueprints", []).append(p.duplicate(true))
+	changed.emit()
 
 func dirty() -> bool:
 	return not _undo.is_empty()

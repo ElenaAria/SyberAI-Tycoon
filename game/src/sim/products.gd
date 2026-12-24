@@ -205,7 +205,7 @@ static func retire(w: Dictionary, id: int) -> String:
 ## company. What its own departments can do costs much less than what agencies do instead.
 static func service_share(w: Dictionary) -> float:
 	var x: float = mrr(w) / (C.EARLY * 8.0)
-	return 0.4 * x / (x + 4.0) * (1.0 - 0.7 * service_cover(w))
+	return 0.4 * x / (x + 4.0) * (1.0 - 0.7 * service_cover(w)) * (1.0 - Founder.fx(w, "service"))
 
 const SERVICE := {"support": 0.45, "finance": 0.15, "legal": 0.15, "security": 0.15, "infra": 0.1}
 

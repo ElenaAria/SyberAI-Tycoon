@@ -19,6 +19,18 @@ static func build(app: App, w: Dictionary, screen: String, arg: Variant) -> Cont
 		"net": return Wires.net(app, w)
 		"chips": return Fab.chips(app, w)
 		"tasks": return Board.tasks(app, w)
+		"race": return Finale.race(app, w)
+		"robots": return Workshop.robots(app, w)
+		"founder": return You.founder(app, w)
+		"life": return Everyday.life(app, w)
+		"pacts": return Treaty.pacts(app, w)
+		"state": return Assembly.state(app, w)
+		"arena": return Ring.arena(app, w)
+		"former": return Reunion.former(app, w)
+		"social": return Feed.social(app, w)
+		"guard": return Bastion.guard(app, w)
+		"talk": return Chat.talk(app, w, int(arg))
+		"story": return Finale.story(app, w)
 		"promo": return Showroom.marketing(app, w)
 		"stock": return Exchange.stock(app, w)
 		"startups": return Exchange.startups(app, w)
@@ -73,3 +85,7 @@ static func news_line(n: Dictionary) -> Control:
 
 static func two(a: Control, b: Control, ratio := 1.0) -> Control:
 	return Ui.row([Ui.grow(a, ratio), Ui.grow(b)], 16)
+
+## A part of a page that says something else while there is nothing in it.
+static func listed(name: String, rows: Array, none: String) -> Control:
+	return Ui.section(name, rows if rows else [Ui.soft(none)])

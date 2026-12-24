@@ -103,7 +103,7 @@ static func early(w: Dictionary) -> float:
 static func player_weight(w: Dictionary, p: Dictionary) -> float:
 	var sales: float = 1.0 + 0.6 * Staff.eff(w, "sales")
 	var kind: Dictionary = C.PRODUCT_KINDS[p.kind]
-	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * early(w) * choice(w, p) * Promo.pull(w, p)
+	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * early(w) * choice(w, p) * Promo.pull(w, p) * Abroad.pull(w) * Pacts.pull(w)
 
 static func awareness_goal(w: Dictionary) -> float:
 	var push: float = Staff.out(w, "marketing") * World.mod(w, "marketing") + w.co.reputation / 22.0 + Products.customers(w) / 60000.0 + Promo.brand(w) / 25.0
@@ -139,6 +139,10 @@ static func daily(w: Dictionary) -> void:
 	var aw := awareness_goal(w)
 	var split := Infra.split(w)
 	var support: float = Staff.eff(w, "support") if w.depts.support.open else 0.35
+	if w.get("life", {}).get("night", false):
+		support = minf(1.0, support * 1.15)
+	else:
+		support = minf(1.0, support * Abroad.clock(w))
 	for id in w.market:
 		var m: Dictionary = w.market[id]
 		if m.accounts <= 0.0:

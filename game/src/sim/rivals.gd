@@ -171,7 +171,7 @@ static func technology(cap: float) -> float:
 	return clampf(1.0 + (cap - 12.0) / 9.5, 1.0, 10.0)
 
 static func info(id: String) -> Dictionary:
-	for d in C.RIVALS + C.GIANTS:
+	for d in C.RIVALS + C.GIANTS + C.SPINOFFS:
 		if d.id == id:
 			return d
 	return {}
@@ -203,7 +203,7 @@ static func weekly(w: Dictionary) -> void:
 		if int(w.day) >= int(r.push_until):
 			r.push = 1.0
 		r.spent += costs(w, r) / 4.3 * 0.45
-		var pace: float = 0.027 * st.research * r.talent * w.cfg.rival * (0.65 + minf(0.6, r.gpu / 9000.0) + minf(0.35, r.staff / 2600.0)) * R.between(w, 0.6, 1.4) * World.mod(w, "science") * (1.0 + 0.9 * fear)
+		var pace: float = 0.027 * st.research * r.talent * w.cfg.rival * (0.65 + minf(0.6, r.gpu / 9000.0) + minf(0.35, r.staff / 2600.0)) * R.between(w, 0.6, 1.4) * World.mod(w, "science") * (1.0 + 0.9 * fear) * Pacts.block(w)
 		r.progress += pace
 		if r.progress >= 1.0:
 			r.progress -= 1.0
@@ -272,7 +272,8 @@ static func monthly(w: Dictionary) -> void:
 			_close(w, r)
 			continue
 		_prices(w, r, d, st)
-		_answer(w, r, d)
+		if Pacts.deal(w, r.id, "peace").is_empty():
+			_answer(w, r, d)
 		if R.chance(w, 0.05 * st.expand) and months > 10.0:
 			_expand(w, r)
 		r.rep = clampf(lerpf(r.rep, 30.0 + r.cap * 0.6, 0.02) + R.normal(w) * 0.6, 5.0, 98.0)
@@ -285,7 +286,7 @@ static func monthly(w: Dictionary) -> void:
 static func _tempt(w: Dictionary, fear: float) -> void:
 	if fear < 0.25 or not R.chance(w, 0.3 * fear):
 		return
-	var rich: Array = w.rivals.filter(func(r): return r.alive and r.cash > costs(w, r) * 6.0)
+	var rich: Array = w.rivals.filter(func(r): return r.alive and Pacts.deal(w, r.id, "peace").is_empty() and r.cash > costs(w, r) * 6.0)
 	var team: Array = w.staff.filter(func(e): return e.role != "ceo" and not e.has("offer"))
 	if rich.is_empty() or team.size() < 6:
 		return

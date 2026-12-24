@@ -232,7 +232,7 @@ static func label(c: Dictionary, r: Dictionary) -> String:
 
 ## Some rooms and machines belong only in a data centre, others only in the office.
 static func belongs(c: Dictionary, thing: Dictionary) -> bool:
-	return thing.get("at", "") in ["", "site" if int(c.get("site", 0)) != 0 else "office"]
+	return thing.get("at", "") in ["", "site" if int(c.get("site", 0)) != 0 and not c.get("office", false) else "office"]
 
 # ---------- building commands (on a draft) ----------
 
@@ -756,20 +756,50 @@ static func stamp(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, stage 
 			if m.room.has(Vector3i(x + i, level, z + j)):
 				return "There is already a room."
 	if b.has("parts"): # the hall first, so that every other room gets its door to it
+		var joins := {} # rooms that aren't rectangles come in pieces: number -> [room, ...]
+		var later := []
 		for p in parts_of(b):
 			var at := Vector2i(p.x, p.z)
 			match rot % 4:
 				1: at = Vector2i(d - p.z - p.size[1], p.x)
 				2: at = Vector2i(w - p.x - p.size[0], d - p.z - p.size[1])
 				3: at = Vector2i(p.z, w - p.x - p.size[0])
-			var bad := stamp(c, p, x + at.x, z + at.y, rot, stage, level)
+			var piece: bool = int(p.get("join", 0)) > 0
+			var bad := stamp(c, p if not piece else p.merged({"items": []}, true), x + at.x, z + at.y, rot, stage, level)
 			if bad != "":
 				return bad
+			if piece:
+				joins.get_or_add(int(p.join), []).append(c.rooms[-1])
+				later.append([p, x + at.x, z + at.y])
+		for j in joins:
+			_merge_pieces(c, joins[j])
+		for l in later:
+			_set_down(c, l[0], l[1], l[2], rot, level)
 		return ""
 	var err := add_room(c, b.kind, x, z, w if rot % 2 == 0 else d, d if rot % 2 == 0 else w, stage, level)
 	if err != "":
 		return err
-	m = map(c)
+	_set_down(c, b, x, z, rot, level)
+	return ""
+
+static func _merge_pieces(c: Dictionary, rooms: Array) -> void:
+	var first: Dictionary = rooms[0]
+	var all := {}
+	for r in rooms:
+		for cell in r.cells:
+			all[cell] = true
+		if r != first:
+			first.cells.append_array(r.cells)
+			c.rooms.erase(r)
+	for e in c.holes.keys(): # doors that now stand in the middle of a room
+		var s := sides(e)
+		if all.has(s[0]) and all.has(s[1]):
+			c.holes.erase(e)
+
+static func _set_down(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, level: int) -> void:
+	var w: int = b.size[0]
+	var d: int = b.size[1]
+	var m := map(c)
 	for i in b.items:
 		var s: Array = Build.ITEMS[i[0]].size
 		var iw: int = s[0] if int(i[3]) % 2 == 0 else s[1]
@@ -784,7 +814,6 @@ static func stamp(c: Dictionary, b: Dictionary, x: int, z: int, rot: int, stage 
 				if c.holes.get(e, "") in ["window", "pane"]:
 					c.holes.erase(e)
 		place(c, i[0], x + at.x, z + at.y, (int(i[3]) + rot) % 4, 99, m, level) # what a door blocks is left out
-	return ""
 
 ## A room as a blueprint: its box, kind and furniture.
 static func copy_room(c: Dictionary, id: int, name: String) -> Dictionary:
@@ -931,6 +960,8 @@ static func bill(w: Dictionary, old: Dictionary, new: Dictionary) -> Dictionary:
 	for e in new.walls:
 		walls += 0 if old.walls.has(e) else 1
 	add.call("Walls: {n} m", {"n": walls}, walls * Build.WALL_M * rate, "building")
+	for x in Style.bill(old, new, rate):
+		add.call(x[0], x[1], x[2], "building")
 	var bought := {}
 	var sold := {}
 	for id in b.items:
@@ -968,6 +999,9 @@ static func build(w: Dictionary, draft: Dictionary, at := 0) -> String:
 			var why := offered(w, Build.ITEMS[i.kind])
 			if why != "" and not Build.ITEMS[i.kind].get("fixed", false):
 				return why
+	var ugly := Style.trouble(draft, int(w.co.stage))
+	if ugly != "" and Style.of(draft).hash() != Style.of(now).hash():
+		return ugly
 	var b := bill(w, now, draft)
 	if b.building + b.furniture > 0.0 and not Fin.can_pay(w, b.total):
 		return "There isn't enough cash for that."
@@ -1025,7 +1059,7 @@ static func settle(w: Dictionary) -> void:
 static func measure(c: Dictionary, whole := false) -> Dictionary:
 	var m := map(c)
 	var f := {"desks": 0, "racks": 0, "labs": 0, "m2": 0.0, "work_m2": 0.0, "meet": 0, "rest": 0.0, "comfort": 50.0, "ups": 0,
-		"load": 0, "feeds": 0, "net": 0, "tb": 0, "watch": 0, "guard": 0, "mend": 0, "spares": 0, "school": 0, "teach": 0, "tower": 0, "green": 0.0,
+		"load": 0, "feeds": 0, "net": 0, "tb": 0, "watch": 0, "guard": 0, "mend": 0, "spares": 0, "school": 0, "teach": 0, "qubits": 0, "tower": 0, "green": 0.0, "looks": 0.0,
 		"kw": 0.0, "chilled": 0.0, "kwp": 0.0, "kwh": 0.0, "wind": 0.0, "steady": 0.0, "halls": []}
 	var halls := {}
 	var per := {}
@@ -1045,7 +1079,7 @@ static func measure(c: Dictionary, whole := false) -> Dictionary:
 		var k: Dictionary = Build.ITEMS[i.kind]
 		if i.get("off", false) and not whole and not i.kind in Ops.RACKS:
 			continue # waits for a repair
-		for x in ["feeds", "kw", "chilled", "tower", "kwp", "kwh", "wind", "steady", "green"]: # these count wherever they stand
+		for x in ["feeds", "kw", "chilled", "tower", "kwp", "kwh", "wind", "steady", "green", "looks"]: # these count wherever they stand
 			if k.has(x):
 				f[x] += k[x]
 		if k.get("out", false):
@@ -1070,7 +1104,7 @@ static func measure(c: Dictionary, whole := false) -> Dictionary:
 		f.meet += int(k.get("meet", 0)) if p.kind in ["meeting", "exec"] else int(k.get("meet", 0)) / 2
 		f.rest += k.get("rest", 0.0) * (1.0 if p.kind == "break" else 0.6)
 		f.ups += int(k.get("ups", 0))
-		for x in ["load", "net", "tb", "mend", "spares", "school", "teach"]:
+		for x in ["load", "net", "tb", "mend", "spares", "school", "teach", "qubits"]:
 			if k.has(x):
 				f[x] += int(k[x])
 		if k.has("watch"):
@@ -1101,7 +1135,7 @@ static func measure(c: Dictionary, whole := false) -> Dictionary:
 			all += h.load
 		for h in f.halls:
 			h.liquid += gift.cool * h.load / all
-	f.rest += f.green * 0.8
+	f.rest += f.green * 0.8 + sqrt(Style.outline(c)[1]) * Style.ROOFS[Style.of(c).roof].get("rest", 0.0) * 0.5
 	if desks:
 		var sum := 0.0
 		var lifted := {} # floors a lift stops at
@@ -1126,13 +1160,18 @@ static func measure(c: Dictionary, whole := false) -> Dictionary:
 
 ## Gives everybody a desk, as long as there are enough. Teams sit in their own rooms first.
 static func seat(w: Dictionary) -> void:
-	var here := {}
+	var where := {0: {}}
 	for e in w.staff:
-		if Centre.posted(w, e) == 0: # who works in a data centre needs no desk here
-			here[int(e.id)] = e
+		var p := Centre.posted(w, e) # who works in a data centre needs no desk here
+		where.get_or_add(p, {})[int(e.id)] = e
+	_seat_in(w, w.campus, where[0])
+	for b in Abroad.ready(w):
+		_seat_in(w, b.plan, where.get(int(b.id), {}))
+
+static func _seat_in(w: Dictionary, c: Dictionary, here: Dictionary) -> void:
 	var free := []
 	var m := {}
-	for i in w.campus.items:
+	for i in c.items:
 		if not i.kind in ["desk", "boss"]:
 			continue
 		var u := int(i.user)
@@ -1143,11 +1182,11 @@ static func seat(w: Dictionary) -> void:
 			free.append(i)
 	if here.is_empty() or free.is_empty():
 		return
-	for r in w.campus.rooms:
+	for r in c.rooms:
 		for cell in r.cells:
 			m[cell] = r
 	var crowd := {} # room -> department -> people
-	for i in w.campus.items:
+	for i in c.items:
 		if int(i.user) != 0:
 			var r: Dictionary = m.get(Vector3i(i.x, i.floor, i.z), {})
 			if not r.is_empty():

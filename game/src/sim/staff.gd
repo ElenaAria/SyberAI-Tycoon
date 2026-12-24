@@ -42,7 +42,7 @@ static func fair_salary(role: String, level: int, main: float) -> float:
 	return C.ROLES[role].pay * C.LEVEL_PAY[level] * (1.0 + (main - C.LEVEL_SKILL[level]) / 120.0)
 
 static func fair_of(e: Dictionary) -> float:
-	return fair_salary(e.role, int(e.level), main_skill(e))
+	return fair_salary(e.role, int(e.level), main_skill(e)) * e.get("wage", 1.0)
 
 static func main_skill(e: Dictionary) -> float:
 	return e.skills.get(C.DEPTS[e.dept].skill, 15.0)
@@ -201,10 +201,13 @@ static func demand(w: Dictionary, dept: String) -> float:
 
 static func daily(w: Dictionary) -> void:
 	var exec: float = 1.0 + 0.16 * eff(w, "executive")
-	var inside := Centre.in_office(w)
+	var inside := Life.desks(w)
+	var habit := Life.work(w)
 	var crowd: float = 1.0 if inside <= int(w.infra.desks) else 0.7 + 0.3 * float(w.infra.desks) / inside
 	var place := Campus.effects(w)
-	crowd *= place.work
+	place.morale += 2.0 * Style.beauty(w) + Robots.comfort(w) + Founder.fx(w, "morale") + Life.morale(w)
+	var drive := Founder.drive(w)
+	crowd *= place.work * habit
 	recount(w)
 	var teams := {}
 	for id in w.depts:
@@ -235,6 +238,8 @@ static func daily(w: Dictionary) -> void:
 			if not e.learning.is_empty():
 				p *= 0.35
 			p *= clampf(1.1 - maxf(0.0, d.workload - 1.1) * 0.4, 0.7, 1.1)
+			if e.role == "ceo":
+				p *= drive
 			e.productivity = p
 			if e.has("task"):
 				var mates: Array = tasks[Tasks.key(e.task.kind, int(e.task.id))]
@@ -319,6 +324,7 @@ static func weekly(w: Dictionary) -> void:
 		var risk: float = maxf(0.0, 42.0 - e.morale) * 0.0035
 		if e.mood == "restless":
 			risk += 0.0012
+		risk *= (1.0 - Founder.fx(w, "stay")) * (1.0 - Life.sum(w, "stay"))
 		if risk > 0.0 and R.chance(w, risk):
 			_leave(w, e)
 			World.news(w, "people", "{name} resigned.", {"name": e.name})
@@ -362,7 +368,7 @@ static func offer_ends(w: Dictionary, e: Dictionary) -> void:
 			World.news(w, "people", "{name} stays, although others pay more.", {"name": e.name})
 			return
 		r.talent = minf(1.3, r.talent + 0.02)
-		_leave(w, e)
+		_leave(w, e, "offer", r.name)
 		World.news(w, "alert", "{name} works for {rival} now.", {"name": e.name, "rival": r.name})
 
 static func monthly(w: Dictionary) -> void:
@@ -376,8 +382,9 @@ static func monthly(w: Dictionary) -> void:
 				e.morale = clampf(e.morale + (6.0 if ok else -4.0), 0.0, 100.0)
 			d.goal = {}
 
-static func _leave(w: Dictionary, e: Dictionary) -> void:
+static func _leave(w: Dictionary, e: Dictionary, why := "left", where := "") -> void:
 	w.staff.erase(e)
+	Alumni.add(w, e, why, where)
 	recount(w)
 	for d in w.depts.values():
 		if int(d.manager) == int(e.id):
@@ -389,7 +396,7 @@ static func _leave(w: Dictionary, e: Dictionary) -> void:
 
 static func _applications(w: Dictionary) -> void:
 	for v in w.vacancies:
-		var pull: float = 0.9 + w.co.reputation / 45.0 + 1.4 * eff(w, "hr") + (0.7 if v.boost else 0.0)
+		var pull: float = 0.9 + 0.5 * Style.beauty(w) + 0.15 * Abroad.ready(w).size() + w.co.reputation / 45.0 + 1.4 * eff(w, "hr") + (0.7 if v.boost else 0.0)
 		var n := int(pull * World.mod(w, "hiring_pool") + R.f(w))
 		for i in n:
 			var spread: int = int(v.level) + (R.pick(w, [-1, 0, 0, 0, 1]) as int)
@@ -400,7 +407,7 @@ static func add_candidate(w: Dictionary, role: String, level: int, vacancy := 0)
 	var c := make_person(w, role, level, w.co.reputation * 0.06 + 6.0 * eff(w, "hr"))
 	c["day"] = w.day
 	c["vacancy"] = vacancy
-	c["ask"] = roundf(c.salary * World.mod(w, "wages") * R.between(w, 0.98, 1.14) / 50.0) * 50.0
+	c["ask"] = roundf(c.salary * World.mod(w, "wages") * R.between(w, 0.98, 1.14) * (1.0 - Founder.fx(w, "hire")) / 50.0) * 50.0
 	c["interviewed"] = false
 	c["tries"] = 0
 	c["blur"] = R.between(w, -14.0, 14.0)
@@ -455,7 +462,7 @@ static func hire(w: Dictionary, id: int, salary: float) -> String:
 	var c := candidate(w, id)
 	if c.is_empty():
 		return "That candidate is no longer available."
-	if Centre.in_office(w) >= Campus.desk_room(w):
+	if Life.desks(w) >= Campus.desk_room(w):
 		return "The office is full. Add rooms with desks, or move to a larger office."
 	var cost: float = c.ask * 0.25
 	if not Fin.can_pay(w, cost + salary):
@@ -500,10 +507,10 @@ static func fire(w: Dictionary, id: int) -> String:
 		return "That person no longer works here."
 	if e.role == "ceo":
 		return "You can't dismiss yourself."
-	Fin.post(w, "payroll", -e.salary * (1.0 + minf(5.0, (int(w.day) - int(e.hired)) / 365.0) * 0.5))
+	Fin.post(w, "payroll", -e.salary * (2.0 if Nation.on(w, "jobs") else 1.0) * (1.0 + minf(5.0, (int(w.day) - int(e.hired)) / 365.0) * 0.5))
 	for o in members(w, e.dept):
 		o.morale = clampf(o.morale - (7.0 if e.performance > 50.0 else 2.5), 0.0, 100.0)
-	_leave(w, e)
+	_leave(w, e, "fired")
 	World.news(w, "people", "{name} was dismissed.", {"name": e.name})
 	return ""
 

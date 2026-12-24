@@ -18,6 +18,9 @@ static func find(w: Dictionary, id: int) -> Dictionary:
 	for s in w.infra.sites:
 		if int(s.id) == id:
 			return s
+	for b in w.get("branches", []):
+		if int(b.id) == id:
+			return b
 	return {}
 
 ## The building at a place: 0 is the office, any other number a site. {} when there is none to see.
@@ -34,6 +37,8 @@ static func title(w: Dictionary, place: int) -> String:
 	if place == 0:
 		return T.t(Infra.office(w).name)
 	var s := find(w, place)
+	if s and s.kind == "branch":
+		return "%s, %s" % [T.t(Abroad.SIZES[int(s.size)].name), T.t(C.REGIONS[s.region].name)]
 	return "%s, %s" % [T.t(Ai.SITES[s.kind].name), T.t(C.REGIONS[s.region].name)] if s else ""
 
 # ---------- what a building can do ----------
@@ -90,7 +95,11 @@ static func storage(w: Dictionary) -> float:
 
 ## More repairs a week from benches and technicians on the spot.
 static func hands(w: Dictionary) -> float:
-	return 0.5 * _sum(w, "mend") + 0.4 * (w.staff.size() - in_office(w))
+	var there := 0
+	if not w.infra.sites.is_empty():
+		for s in w.infra.sites:
+			there += crew(w, int(s.id)).size()
+	return 0.5 * _sum(w, "mend") + 0.4 * there
 
 ## What a repair costs with spare parts at hand.
 static func parts_price(w: Dictionary) -> float:
@@ -111,14 +120,17 @@ static func placed(w: Dictionary) -> Dictionary:
 ## The site somebody works at, or 0 for the office.
 static func posted(w: Dictionary, e: Dictionary) -> int:
 	var id := int(e.get("site", 0))
-	return id if id != 0 and e.dept == "infra" and find(w, id).get("ready", false) else 0
+	if id == 0:
+		return 0
+	var s := find(w, id)
+	return id if s.get("ready", false) and (e.dept == "infra" or s.kind == "branch") else 0
 
 static func crew(w: Dictionary, id: int) -> Array:
 	return w.staff.filter(func(e): return posted(w, e) == id)
 
 ## People who need a desk in the office.
 static func in_office(w: Dictionary) -> int:
-	return crew(w, 0).size() if not w.infra.sites.is_empty() else w.staff.size()
+	return crew(w, 0).size() if not w.infra.sites.is_empty() or w.get("branches", []) else w.staff.size()
 
 ## How well a site's machines are looked after on the spot. People who can rest there do it better.
 static func tended(w: Dictionary, s: Dictionary) -> float:
@@ -134,12 +146,17 @@ static func post(w: Dictionary, person: int, id: int) -> String:
 		return "That person no longer works here."
 	if id != 0 and not find(w, id).get("ready", false):
 		return "Choose a different place."
-	if id != 0 and e.dept != "infra":
+	var branch := Abroad.is_branch(w, id)
+	if branch and crew(w, id).size() >= int(find(w, id).fx.desks):
+		return "Every desk there is taken. Build more of them."
+	if e.role == "ceo" and id != 0:
+		return "You can't send yourself away."
+	if id != 0 and e.dept != "infra" and not branch:
 		return "Only people of the infrastructure team work in data centres."
 	if id == 0 and posted(w, e) != 0 and in_office(w) >= Campus.desk_room(w):
 		return "The office is full. Add rooms with desks, or move to a larger office."
 	e["site"] = id
-	Staff.note(w, e, "Works at {place} now", {"place": "=" + (Ai.SITES[find(w, id).kind].name if id != 0 else Infra.office(w).name)})
+	Staff.note(w, e, "Works at {place} now", {"place": "=" + (Abroad.SIZES[int(find(w, id).size)].name if branch else (Ai.SITES[find(w, id).kind].name if id != 0 else Infra.office(w).name))})
 	Campus.seat(w)
 	w.campus.team_part = Campus.together(w)
 	return ""

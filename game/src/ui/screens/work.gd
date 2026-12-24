@@ -154,7 +154,46 @@ static func infra(app: App, w: Dictionary) -> Control:
 		var x: Dictionary = C.REGIONS[k]
 		regions.append([Ui.strong(x.name), T.t("{n} of the world's customers", {"n": T.pct(x.share)}), T.t("{n} of the usual price", {"n": T.pct(x.power)}), T.money(x.rent), Ui.chip("Home" if k == w.co.region else "Open", Ui.GOOD) if i.regions.has(k) else Ui.disabled(Ui.button("Open an office ({cost})", func(): Game.act(Infra.open_region(w, k), "The new office is open."), "", {"cost": T.money(x.open)}), "" if int(w.co.stage) >= 2 else "Offices in other regions become available at a later company stage.")])
 	page.add_child(Ui.section("Regions", [Ui.table([["Region", 1.4], ["Customers", 1.8], ["Buying power", 1.4], ["Rent a month", 1.0, true], ["", 1.8]], regions), Ui.soft("Without an office you reach only {n} of a region's customers.", {"n": T.pct(minf(1.0, 0.42 + Rnd.effect(w, "abroad")))})]))
+	page.add_child(_abroad(app, w))
 	return page
 
 static func _buy(name: String, vars: Dictionary, action: String, action_vars: Dictionary, call: Callable) -> Control:
 	return Ui.row([Ui.grow(Ui.text(name, vars)), Ui.button(action, call, "", action_vars)])
+
+## Offices of the company's own in other regions, and the people who work there.
+static func _abroad(app: App, w: Dictionary) -> Control:
+	var rows := [Ui.soft("People from there cost what they cost there, know their customers, and answer while the others sleep. Together your offices bring {n} more customers, and support that is {k} better.", {"n": T.pct(Abroad.pull(w) - 1.0, 1), "k": T.pct(Abroad.clock(w) - 1.0)})]
+	for r in C.REGIONS:
+		if r == w.co.region:
+			continue
+		var b := Abroad.at(w, r)
+		rows.append(Ui.rule())
+		if b.is_empty():
+			var f: Dictionary = app.ui_state.get_or_add("branch_" + r, {"size": 0})
+			var why := Abroad.problem(w, r, f.size)
+			var sizes := {}
+			for k in Abroad.SIZES.size():
+				sizes[k] = T.t("{name}: {n} desks", {"name": "=" + Abroad.SIZES[k].name, "n": Abroad.SIZES[k].desks})
+			rows.append(Ui.row([Ui.grow(Ui.strong(C.REGIONS[r].name), 0.8), Ui.grow(Ui.pick(sizes, f.size, func(k): f.size = k; app.redraw()), 1.4), Ui.grow(Ui.soft("People there cost {n} of what they cost here", {"n": T.pct(Abroad.LANDS[r].wage / Abroad.LANDS[w.co.region].wage)}, 13)), Ui.disabled(Ui.button("Build ({cost})", func(): Game.act(Abroad.found(w, r, f.size), "The builders begin."), "", {"cost": T.money(Abroad.price(w, r, f.size))}), why)], 12))
+			continue
+		var id := int(b.id)
+		if not b.ready:
+			rows.append(Ui.row([Ui.grow(Ui.strong(Centre.title(w, id)), 1.0), Ui.grow(Ui.meter("Being built", T.t("{n} days left", {"n": int(b.due) - int(w.day)}), 1.0 - (int(b.due) - int(w.day)) / float(Abroad.SIZES[int(b.size)].days), Ui.AMBER))], 12))
+			continue
+		var team := Centre.crew(w, id)
+		var f: Dictionary = app.ui_state.get_or_add("there_%d" % id, {"role": "seller", "level": 1})
+		var roles := {}
+		for k in Abroad.ROLES:
+			if w.depts[C.ROLES[k].dept].open:
+				roles[k] = C.ROLES[k].name
+		if not roles.has(f.role):
+			f.role = roles.keys()[0]
+		var levels := {}
+		for k in 4:
+			levels[k] = C.LEVELS[k]
+		var hour := Abroad.hour(w, id, 10.0)
+		rows.append(Ui.col([Ui.row([Ui.grow(Ui.col([Ui.strong(Centre.title(w, id)), Ui.soft("When it is ten in the morning here, it is {h} there.", {"h": "%02d:00" % int(hour)}, 13)], 0)), Ui.grow(Ui.meter("Known in the region", T.pct(Abroad.strength(w, b)), Abroad.strength(w, b), Ui.SERIES[2])), Ui.button("Go there", func(): app.visit(id), "main")], 14),
+			Ui.flow(team.map(func(e): return Ui.row([Ui.face(int(e.look), 28.0, Color(Crowd.SHIRTS.get(e.dept, "7a8088"))), Ui.button(e.name, func(): app.go("person", int(e.id)), "link")], 5)), 10) if team else Ui.soft("Nobody works there yet.", {}, 13),
+			Ui.row([Ui.grow(Ui.pick(roles, f.role, func(k): f.role = k; app.redraw())), Ui.grow(Ui.pick(levels, int(f.level), func(k): f.level = k; app.redraw())), Ui.disabled(Ui.button("Hire somebody from there ({pay} a month)", func(): Game.act(Abroad.hire(w, id, f.role, int(f.level)), "Welcome to the team!"), "main", {"pay": T.money(Abroad.pay(w, b, f.role, int(f.level)))}), "" if team.size() < int(b.fx.desks) else "Every desk there is taken. Build more of them."),
+				Ui.disabled(Ui.button("Close it", func(): app.confirm("Close this office?", "The building is given up, and nothing comes back for it.", "Close it", func(): Game.act(Abroad.close(w, id))), "link"), "" if team.is_empty() else "People still work there. Find them another place first.")], 10)], 8))
+	return Ui.section("Offices of your own abroad", rows)

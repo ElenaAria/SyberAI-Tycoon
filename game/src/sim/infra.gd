@@ -199,7 +199,7 @@ static func rent(w: Dictionary) -> float:
 	for s in w.infra.sites:
 		if s.ready:
 			r += Centre.monthly(s)
-	return (r + Campus.added_m2(w) * Build.UPKEEP_M2) * w.cfg.costs
+	return (r + Abroad.rent(w) + Campus.added_m2(w) * Build.UPKEEP_M2) * w.cfg.costs
 
 static func cu_price(w: Dictionary) -> float:
 	return C.CLOUD_CU_MONTH * World.mod(w, "compute") * w.cfg.costs
@@ -555,10 +555,12 @@ static func build_site(w: Dictionary, kind: String, region: String) -> String:
 		return "There is no such place in that region."
 	if not Era.open(s):
 		return "Nobody can build there yet."
+	if s.has("topic") and not w.rnd.done.has(s.topic):
+		return "That needs a research topic first."
 	if w.infra.sites.any(func(x): return x.kind == kind and x.region == region):
 		return "There is already a building of that kind in that region."
 	# no grid operator connects a data centre without an agreement
-	if Energy.booked(w, region, true) < Energy.promised(w, region) + s.kw:
+	if s.kw > 0.0 and Energy.booked(w, region, true) < Energy.promised(w, region) + s.kw:
 		return T.t("The grid operator has to agree first: sign an agreement for {kw} kW more in that region.", {"kw": T.num(Energy.promised(w, region) + s.kw - Energy.booked(w, region, true))})
 	var cost: float = s.price * w.cfg.costs
 	if not Fin.can_pay(w, cost):
@@ -628,6 +630,8 @@ static func daily(w: Dictionary) -> void:
 			Progress.award(w, "site")
 			if Ai.SITES[s.kind].has("climate"):
 				Progress.award(w, "extreme")
+			if s.kind == "orbit":
+				Progress.award(w, "astronaut")
 			World.news(w, "company", "The new building is open: {thing}, {region}.", {"thing": "=" + Ai.SITES[s.kind].name, "region": "=" + C.REGIONS[s.region].name})
 			World.timeline(w, "The new building is open: {thing}, {region}.", {"thing": "=" + Ai.SITES[s.kind].name, "region": "=" + C.REGIONS[s.region].name})
 	for r in w.infra.reserved.duplicate():

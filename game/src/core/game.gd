@@ -15,7 +15,7 @@ var w := {}
 var slot := ""
 var speed := 0
 var last_speed := 2
-var settings := {"lang": "", "autosave": true, "sounds": true, "motion": true, "edge": true, "scale": 0.0, "graphics": "high", "guided": false, "pace": "normal", "music": 0.5, "ambience": 0.6, "folded": []}
+var settings := {"lang": "", "autosave": true, "sounds": true, "motion": true, "edge": true, "scale": 0.0, "graphics": "high", "guided": false, "pace": "normal", "music": 0.5, "ambience": 0.6, "folded": [], "nights": true, "stars": [], "all_pages": false}
 var data_dir := ""
 var _time := 0.0
 var _last_news := 0
@@ -41,6 +41,7 @@ func _ready() -> void:
 ## Plays two months, saves, loads and compares; writes check.txt and check.png there.
 func _check() -> void:
 	var out := []
+	settings.sounds = false
 	var a := World.create({"name": "Check", "seed": 3})
 	for i in 60:
 		World.tick(a)

@@ -313,3 +313,108 @@ static func modern(w: Dictionary) -> void:
 			if Stock.interest(w, 0.12, ask) > 1.25:
 				Stock.list(w, 0.12, ask)
 				break
+	if not "--old" in OS.get_cmdline_user_args():
+		newest(w)
+
+## What came with version 0.12.
+static func newest(w: Dictionary) -> void:
+	var stage := int(w.co.stage)
+	var rate := Fin.run_rate(w)
+	var spare: float = w.fin.cash - rate.cost * (5.0 if stage < 2 else 3.0)
+	for b in Founder.TREE:
+		for p in Founder.TREE[b].perks:
+			if Founder.points(w) > 0 and Founder.can_learn(w, p.id) == "":
+				Founder.learn(w, p.id)
+	if spare > 0.0 and rate.net > 0.0:
+		for k in ["learn", "sport", "food", "doctor", "kids"]:
+			if not Life.of(w).perks.has(k) and Life.PERKS[k].cost * w.staff.size() < rate.net * 0.03:
+				Life.set_perk(w, k, true)
+				break
+		if Life.party_problem(w, "evening") == "" and Life.party_cost(w, "evening") < spare * 0.01:
+			Life.party(w, "evening")
+		if Life.of(w).cat.is_empty():
+			Life.adopt(w, "Biscuit", 1)
+		if int(Life.of(w).home) == 0:
+			Life.set_home(w, 2)
+	if stage >= 1:
+		for topic in Pacts.able(w):
+			if Pacts.file_cost(w, topic) < spare * 0.02:
+				Pacts.file(w, topic)
+		for p in Pacts.of(w).mine:
+			if p.use != "sell":
+				Pacts.set_use(w, p.topic, "sell")
+		for r in w.rivals:
+			if r.alive and Pacts.of(w).deals.size() < 3:
+				Pacts.ask(w, r.id, "study")
+	var best := 0
+	for m in w.models:
+		if (best == 0 or m.capability > Rnd.model(w, best).capability):
+			best = int(m.id)
+	if best and int(Arena.of(w).model) == 0 and Arena.fee(w) < spare * 0.02:
+		Arena.enter(w, best)
+	if stage >= Abroad.STAGE:
+		for r in w.infra.regions:
+			if Abroad.price(w, r, 0) < spare * 0.05:
+				Abroad.found(w, r, 0)
+		for b in Abroad.ready(w):
+			if rate.net > 0.0:
+				Abroad.hire(w, int(b.id), "support", 1)
+	if not Nation.of(w).project.is_empty() and Nation.of(w).project.ask <= 0.0:
+		Nation.bid(w, Nation.of(w).project.value * 0.92)
+	if stage >= Robots.STAGE and best:
+		var o := Robots.of(w)
+		if o.project.is_empty() and not Robots.open_kinds(w).is_empty() and (o.made.is_empty() or int(w.day) - int(o.made[-1].day) > 700):
+			var d := Robots.blank()
+			d.name = "Bot %d" % (o.made.size() + 1)
+			d.kind = Robots.open_kinds(w)[-1]
+			d.model = best
+			if Robots.start_cost(w, d) < spare * 0.05:
+				Robots.begin(w, d)
+		Robots.release(w)
+		for r in o.made:
+			if o.line == 0 and Robots.line_cost(w) < spare * 0.1:
+				Robots.grow(w)
+			Robots.set_make(w, int(r.id), int(minf(Robots.demand(w, r), spare * 0.03 / maxf(1.0, Robots.cost_of(w, r)))))
+	if Race.opened(w) and int(Race.of(w).on) == 0 and Race.of(w).end == "" and Race.need(w) < spare * 0.05:
+		if Race.join(w) == "":
+			Race.set_care(w, 0.5)
+	if int(Race.of(w).ready) > 0 and Race.of(w).end == "" and Race.understood(w) > 0.9:
+		Race.let_out(w, "share")
+	if not "--no13" in OS.get_cmdline_user_args():
+		_thirteen(w, spare)
+
+## What came with version 0.13.
+static func _thirteen(w: Dictionary, spare: float) -> void:
+	for a in Alumni.all(w).duplicate():
+		if a.wants:
+			Alumni.ask_back(w, int(a.id))
+		elif a.firm.get("state", "") == "young" and Alumni.stake_cost(a) < spare * 0.01:
+			Alumni.invest(w, int(a.id))
+		else:
+			Alumni.call_up(w, int(a.id))
+	for p in Social.of(w).posts:
+		if Social.open(w, p):
+			var best := "kind"
+			for k in Social.ANSWERS:
+				if Social.KINDS[p.kind].fit[k] > Social.KINDS[p.kind].fit[best]: best = k
+			Social.answer(w, int(p.id), best)
+	Social.send(w, "cat" if Life.of(w).cat else "photo")
+	if int(w.co.stage) >= 1 and spare > 0.0:
+		for k in ["keys", "trap", "copies", "lessons"]:
+			Guard.set_on(w, k, true)
+	var m: Dictionary = Guard.of(w).mole
+	if m and m.known:
+		for x in m.list:
+			var e := Staff.find(w, int(x.id))
+			x.out = e.is_empty() or m.clues.any(func(c): return not Guard.fits(w, e, c))
+		var left: Array = m.list.filter(func(x): return not x.out)
+		if left.size() == 1:
+			Guard.accuse(w, int(left[0].id))
+		elif m.search.is_empty():
+			Guard.search(w, "doors")
+	if int(w.co.stage) >= 1 and Style.of(w.campus).wall == "blocks" and spare > 3e5:
+		var c: Dictionary = w.campus.duplicate(true)
+		Style.set_part(c, "wall", "brick")
+		Style.set_part(c, "sign", "board")
+		Style.set_part(c, "roof", "white")
+		Campus.build(w, c)

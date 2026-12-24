@@ -24,7 +24,7 @@ func _ready() -> void:
 		if DirAccess.dir_exists_absolute(dir):
 			for f in DirAccess.get_files_at(dir):
 				DirAccess.remove_absolute(dir + "/" + f)
-	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS + LateTests.PARTS + EstateTests.PARTS:
+	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS + LateTests.PARTS + EstateTests.PARTS + NextTests.PARTS:
 		if part == "" or part == p:
 			var before := failed
 			if p in AiTests.PARTS:
@@ -37,6 +37,8 @@ func _ready() -> void:
 				Callable(LateTests, p).call(self)
 			elif p in EstateTests.PARTS:
 				Callable(EstateTests, p).call(self)
+			elif p in NextTests.PARTS:
+				Callable(NextTests, p).call(self)
 			else:
 				call("test_" + p)
 			print("%s  %s" % ["ok   " if failed == before else "FAILED", p])
@@ -519,8 +521,8 @@ func test_years() -> void:
 	ok(bad == "" and World.validate(w) == "", "32 years later the company is whole: " + bad + World.validate(w))
 	ok(int(World.date(int(w.day)).year) == 2032, "it is %s" % T.day(int(w.day)))
 	var early := C.SEGMENTS.values().filter(func(x): return x.has("year") and int(x.stage) <= int(w.co.stage)).size()
-	ok(news.values().all(func(n): return n == 1) and news.size() >= early + Era.AGES.size() - 1 + 5, "markets, ages and five rivals came, each once: %d" % news.size())
-	ok(w.rivals.size() == C.RIVALS.size() and C.SEGMENTS.keys().all(func(s): return w.market[s].accounts > 0.0), "everybody and every market is there")
+	ok(news.values().all(func(n): return n == 1) and news.size() >= early + Era.AGES.filter(func(a): return a.year <= 2032).size() - 1 + 5, "markets, ages and five rivals came, each once: %d" % news.size())
+	ok(w.rivals.size() == C.RIVALS.size() and C.SEGMENTS.keys().all(func(s): return w.market[s].accounts > 0.0 or C.SEGMENTS[s].get("year", 0.0) > Era.year), "everybody and every market is there")
 	ok(Era.size == 1.0 and absf(w.market.general.accounts / C.SEGMENTS.general.accounts / pow(1.0 + C.SEGMENTS.general.growth, 5.0) - 1.0) < 0.6, "the measures have arrived in the present")
 	ok(w.models.size() > 10 and Models.rel(w.models[-1].params) >= 0.3, "it built %d models, the last with %s parameters" % [w.models.size(), Models.label_params(w.models[-1].params)])
 	ok(is_finite(w.fin.cash) and w.fin.history.size() > 100, "%s in the account" % T.money(w.fin.cash))
@@ -577,6 +579,16 @@ func test_words() -> void:
 			texts[c.text] = true
 	for e in Events.LIST.values():
 		texts[e.name + ": " + e.text] = true
+	# the parts that are newer than version 0.11 are read whole: every word in their tables that begins with a capital
+	for f in ["race", "talk", "robots", "founder", "life", "abroad", "pacts", "nation", "arena", "alumni", "social", "guard", "style"]:
+		var table: Dictionary = load("res://src/sim/%s.gd" % f).get_script_constant_map()
+		for k in table:
+			if k != "LANDS": # names of people
+				_gather(table[k], texts)
+	_gather(Look.NAMES, texts)
+	_gather(Crisis.RACE, texts)
+	_gather(Crisis.HACK, texts)
+	_gather(C.SPINOFFS.map(func(d): return d.about), texts)
 	# and every literal in the code that is shown
 	var res := [RegEx.create_from_string("T\\.t\\(\"((?:[^\"\\\\]|\\\\.)*)\""), RegEx.create_from_string("return \"([A-Z][^\"]*[.!?])\""), RegEx.create_from_string("(?:news|timeline|note|_say|log_entry|add\\.call)\\([^\"\\n]*(?:\"\\w+\", )?\"([^\"]{4,})\""), RegEx.create_from_string("Ui\\.\\w+\\([^\"\\n]*\"([A-Z][^\"]{1,})\"")]
 	res.append(RegEx.create_from_string("\"=([A-Z][^\"{%]+)\"")) # names that are kept in English and translated when shown
@@ -607,6 +619,7 @@ func test_words() -> void:
 						texts[m.get_string(1).c_unescape()] = true
 	# in the interface, every literal that reads like words is something people see
 	var letters := RegEx.create_from_string("[a-z]{3}")
+	var short := RegEx.create_from_string("^[A-Z][a-z]+( [a-z]+)*[.?!]?$") # You, Cup, Let it be
 	for dir in ["res://src/ui", "res://src/ui/screens"]:
 		for f in DirAccess.get_files_at(dir):
 			if f.ends_with(".gd"):
@@ -615,14 +628,15 @@ func test_words() -> void:
 						continue
 					for m in literal.search_all(line):
 						var x: String = m.get_string(1).c_unescape()
-						if letters.search(x) and (x.contains(" ") or x.contains("{")) and not x.contains("%s") and not x in ["Northlight AI", "Kestane Desk", "%d ms"]:
+						if (letters.search(x) or short.search(x)) and (x.contains(" ") or x.contains("{")) and not x.contains("%s") and not x in ["Northlight AI", "Kestane Desk", "%d ms"]:
 							texts[x] = true
 	# and so is a single word that begins with a capital
 	var word := RegEx.create_from_string("\"([A-Z][a-z]{1,}[.]?)\"")
-	for f in DirAccess.get_files_at("res://src/ui/screens"):
+	var where := Array(DirAccess.get_files_at("res://src/ui/screens")).map(func(f): return "res://src/ui/screens/" + f) + Array(DirAccess.get_files_at("res://src/ui")).map(func(f): return "res://src/ui/" + f) + ["res://src/sim/story.gd", "res://src/sim/progress.gd"]
+	for f in where:
 		if f.ends_with(".gd"):
-			for m in word.search_all(FileAccess.get_file_as_string("res://src/ui/screens/" + f)):
-				if m.get_string(1) != "Kestane":
+			for m in word.search_all(FileAccess.get_file_as_string(f)):
+				if not m.get_string(1) in ["Kestane", "Center", "Label", "Button", "Panel", "Inter", "Ubuntu", "Arial"]:
 					texts[m.get_string(1)] = true
 	# labels at the start of a list: figures, table heads, chart names
 	var label := RegEx.create_from_string("\\[\"([A-Z][a-z][^\"]*)\",|\"name\": \"([A-Z][a-z][^\"]*)\"")
@@ -631,7 +645,7 @@ func test_words() -> void:
 			if f.ends_with(".gd") and f != "ui.gd":
 				for m in label.search_all(FileAccess.get_file_as_string(dir + "/" + f)):
 					texts[m.get_string(1) + m.get_string(2)] = true
-	for k in ["auto", "world", "alert", "rivals", "models", "hosting"]:
+	for k in ["auto", "world", "alert", "rivals", "models", "hosting", "/SyberAI Tycoon"]:
 		texts.erase(k)
 	for k in ["Company performance", "Product quality", "Model capability", "Revenue", "Market potential", "Team quality", "Research progress", "Competitive position", "Founder", "Employees", "Engineering", "Training", "Evaluation"]:
 		texts[k] = true
@@ -639,7 +653,7 @@ func test_words() -> void:
 		texts[m.capitalize()] = true
 	var lost := []
 	for s in texts:
-		if letters.search(s) and not s.contains("%s") and not s in ["Northlight AI", "Kestane", "Kestane Desk"] and not T.table.has(s):
+		if (letters.search(s) or short.search(s)) and not s.contains("%s") and not s in ["Northlight AI", "Kestane", "Kestane Desk"] and not T.table.has(s):
 			lost.append(s)
 	ok(lost.is_empty(), "%d texts have no Turkish" % lost.size())
 	if lost:
@@ -653,6 +667,16 @@ func test_words() -> void:
 		b.sort()
 		ok(a == b, "the same {values} in both languages: " + k)
 	T.use("en")
+
+func _gather(v: Variant, texts: Dictionary) -> void:
+	if v is Dictionary:
+		for x in v.values():
+			_gather(x, texts)
+	elif v is Array:
+		for x in v:
+			_gather(x, texts)
+	elif v is String and v.length() > 2 and (v[0] != v[0].to_lower() or v.contains(" ")):
+		texts[v] = true
 
 func test_stages() -> void:
 	var w := fresh(1)

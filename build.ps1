@@ -17,14 +17,16 @@ function Start-Godot([string]$name, [string]$arguments) {
 }
 (Start-Godot "import" "--headless --import").WaitForExit()
 if (-not $SkipTests) {
-  $parts = "stages","market","books","oldsaves","competitors","saves","start","words","autonomy","people","business","damage","levels","eras","years",
+  $parts = "stages","market","books","oldsaves","newersaves","competitors","saves","start","words","autonomy","people","business","damage","levels","eras","years",
     "hardware","datasets","laboratory","design","training","costs","bench","versions","hosting","api","managers","nothing_real",
     "construction","placing","paying","seating","land","shells","buildsaves","floors","lifts",
     "centres","centre_work","technicians","centre_saves",
     "heat","cooling","electricity","sunlight","agreements","plants","ways","academy","handover",
     "late_game","offers","size_costs","many_models","wings","duties",
     "tenants","audits","failures","blackouts","landlords","network","releases","extremes","skies",
-    "chips","people_tasks","exchange","startups","evenings","decisions","sounds"
+    "chips","people_tasks","exchange","startups","evenings","decisions","sounds",
+    "race","talking","robots","yourself","everyday","faraway","treaties","politics","arena","plans","hints",
+    "beyond","goodbyes","chatter","intruders","facades"
   # as many at a time as the processor has cores
   $most = [Math]::Max(2, [Math]::Min(12, [int]([Environment]::ProcessorCount / 2)))
   $jobs = @()

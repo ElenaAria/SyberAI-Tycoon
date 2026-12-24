@@ -231,6 +231,52 @@ static func model(m: Mold, kind: String) -> void:
 				m.look(0.6).quad([Vector3(-0.045, 0.09, 0), Vector3(0.045, 0.09, 0), Vector3(0.18, 0.34, 0), Vector3(-0.18, 0.34, 0)], [Vector3(0, 0, 1)], Color("1c2025"))
 			m.at = Transform3D.IDENTITY
 			m.look(0.6).ball(Vector3(-2.7, 1.5, 2.35), Vector3(0.06, 0.06, 0.012), Color("1c2025"), 12)
+		"fusion":
+			m.look(0.95).box(Vector3(0, 0.06, 0), Vector3(15.8, 0.12, 11.8), Color("a9a79f"), 0.01)
+			var ring := []
+			for k in 17:
+				ring.append(Vector2(3.6 + cos(TAU * k / 16.0) * 1.25, sin(TAU * k / 16.0) * 1.25))
+			m.look(0.35, 0.4).turn(Vector3(-2.6, 2.3, 0), ring, Color("c8d0d8"), 48)
+			m.look(0.2, 0.0, 2.6).cylinder(Vector3(-2.6, 3.4, 0), 3.75, 0.2, Color("e58cff"), 48)
+			m.look(0.5, 0.4).cylinder(Vector3(-2.6, 3.42, 0), 3.45, 0.2, Color("59626c"), 48)
+			for k in 14: # magnets around the ring
+				var a := TAU * k / 14.0
+				m.at = Transform3D(Basis(Vector3.UP, -a), Vector3(-2.6 + cos(a) * 3.6, 2.3, sin(a) * 3.6))
+				m.look(0.4, 0.3).box(Vector3.ZERO, Vector3(3.1, 3.1, 0.42), Color("e67a2e") if k % 2 else Color("b9572a"), 0.1)
+			m.at = Transform3D.IDENTITY
+			m.look(0.5, 0.4).cylinder(Vector3(-2.6, 0.1, 0), 1.0, 5.4, Color("8f99a4"), 24)
+			m.look(0.6).cylinder(Vector3(-2.6, 0.1, 0), 4.9, 0.7, Color("7a828b"), 40)
+			m.look(0.7).box(Vector3(5.1, 1.9, -1.6), Vector3(4.8, 3.6, 7.6), Color("dfe4e8"), 0.06)
+			m.look(0.7).box(Vector3(5.1, 3.76, -1.6), Vector3(5.0, 0.16, 7.8), Color("6b757d"), 0.02)
+			for k in 6:
+				m.look(0.2, 0.3, 0.2).box(Vector3(3.2 + k * 0.76, 2.5, 2.21), Vector3(0.52, 0.8, 0.02), Color("8fd0ea"), 0.0)
+			m.look(0.4, 0.4)
+			for z in [-1.4, 0.0, 1.4]:
+				m.rod(Vector3(1.2, 2.3, z), Vector3(2.8, 2.3, z), 0.2, COLD if z < 0.0 else HOT, 14)
+			for k in 3:
+				m.look(0.6, 0.2).box(Vector3(3.6 + k * 1.55, 0.85, 4.2), Vector3(1.35, 1.5, 1.5), PALE, 0.04)
+				_fan(m, Vector3(3.6 + k * 1.55, 1.6, 4.2), 0.55, true)
+		"quantum":
+			var gold := Color("d9a441")
+			m.look(0.5, 0.3).box(Vector3(0, 0.12, 0), Vector3(1.7, 0.24, 1.7), CASE, 0.04)
+			for x in [-0.74, 0.74]:
+				for z in [-0.74, 0.74]:
+					m.look(0.35, 0.6).rod(Vector3(x, 0.2, z), Vector3(x, 2.75, z), 0.045, Color("c9d0d6"), 8)
+			m.look(0.4, 0.4).box(Vector3(0, 2.76, 0), Vector3(1.7, 0.14, 1.7), Color("e4e8ec"), 0.03)
+			var y := 2.68
+			for tier in [[0.62, 0.26], [0.54, 0.36], [0.45, 0.36], [0.35, 0.34], [0.24, 0.3]]: # plates that hang one under the other
+				y -= tier[1]
+				m.look(0.22, 0.9).cylinder(Vector3(0, y, 0), tier[0], 0.055, gold, 32)
+				for k in 8:
+					var a := TAU * k / 8.0
+					m.look(0.25, 0.9).rod(Vector3(cos(a) * tier[0] * 0.8, y, sin(a) * tier[0] * 0.8), Vector3(cos(a) * tier[0] * 0.8, y + tier[1], sin(a) * tier[0] * 0.8), 0.014, gold.lightened(0.15), 6)
+				for k in 5:
+					var a: float = TAU * k / 5.0 + tier[0]
+					m.look(0.3, 0.7).rod(Vector3(cos(a) * tier[0] * 0.4, y, sin(a) * tier[0] * 0.4), Vector3(cos(a + 0.5) * tier[0] * 0.55, y + tier[1], sin(a + 0.5) * tier[0] * 0.55), 0.01, Color("c4603a"), 5)
+			m.look(0.2, 0.5, 0.0).cylinder(Vector3(0, y - 0.32, 0), 0.12, 0.3, Color("c9d0d6"), 20)
+			m.look(0.2, 0.0, 2.4).cylinder(Vector3(0, y - 0.36, 0), 0.125, 0.05, Color("7fe0ff"), 20)
+			m.look(0.4, 0.1).box(Vector3(0.62, 0.75, 0.86), Vector3(0.4, 1.0, 0.1), CASE, 0.02)
+			m.look(0.2, 0.0, 1.0).box(Vector3(0.62, 1.0, 0.915), Vector3(0.3, 0.3, 0.01), Color("5fd0e8"), 0.0)
 		"gas":
 			m.look(0.5, 0.3).box(Vector3(0, 0.06, -0.1), Vector3(0.86, 0.12, 0.6), CASE, 0.01)
 			for x in [-0.27, 0.0, 0.27]:

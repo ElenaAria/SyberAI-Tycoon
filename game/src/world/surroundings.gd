@@ -7,9 +7,12 @@ var sun: DirectionalLight3D
 var env: Environment
 var lights := [] # one lamp for each room, for the evening
 var level := 0 # lamps above the floor in view stay off
+var night := 0.0 # how dark it is: 0 to 1
 var _made := ""
 var _stuff: Node3D
 var _sky: ProceduralSkyMaterial
+const CLOSED := ["sea", "mine", "space", "moon"] # no road, no trees, no weather
+
 var terrain := "" # "", snow, sand, sea or mine
 var season := "summer"
 var weather := "clear"
@@ -71,9 +74,9 @@ func hour(h: float) -> void:
 	var t := (h - 13.0) / 7.0
 	sun.rotation = Vector3(-deg_to_rad(lerpf(24.0, 58.0, day)), deg_to_rad(-38.0 - t * 62.0), 0)
 	sun.light_energy = lerpf(0.05, 1.55, smoothstep(0.0, 0.5, day))
-	sun.light_color = Color("fff3e0").lerp(Color("ff9d5c"), low * 0.85) if day > 0.0 else Color("7f9bd0")
-	var night := 1.0 - smoothstep(0.0, 0.42, day)
-	env.ambient_light_color = Color("cfdcec").lerp(Color("5a6f9c"), night)
+	sun.light_color = Color("fff3e0").lerp(Color("ff9d5c"), low * 0.85) if day > 0.0 else Color("9db0d2")
+	night = 1.0 - smoothstep(0.0, 0.42, day)
+	env.ambient_light_color = Color("cfdcec").lerp(Color("6e7d9c"), night)
 	env.ambient_light_energy = lerpf(0.58, 0.34, night)
 	env.background_color = Color("a9bfae").lerp(Color("1b2638"), night)
 	env.fog_light_color = Color("bccfd2").lerp(Color("1b2638"), night)
@@ -98,8 +101,19 @@ func hour(h: float) -> void:
 		env.fog_depth_end = 150.0 if terrain == "sea" else 120.0
 		env.ambient_light_color = Color("6fb9cf") if terrain == "sea" else Color("c9b49a")
 		env.ambient_light_energy = 0.68 if terrain == "sea" else 0.66
+	env.fog_enabled = not terrain in ["space", "moon"]
+	if terrain in ["space", "moon"]: # no air: hard light, and a black sky
+		night = 0.55
+		sun.light_energy = 1.7
+		sun.light_color = Color("fffaf2")
+		sun.rotation = Vector3(-deg_to_rad(42.0), deg_to_rad(-52.0), 0)
+		env.background_color = Color("020308")
+		env.ambient_light_color = Color("8fa6d8") if terrain == "space" else Color("aab2c4")
+		env.ambient_light_energy = 0.42
 	if drops.flash > 0.0:
 		env.ambient_light_energy += drops.flash * 2.2
+	if _lit != null and is_instance_valid(_lit):
+		_lit.visible = night > 0.55 and not terrain in CLOSED
 	for l in lights:
 		l.light_energy = night * 1.5
 		l.visible = night > 0.02 and int(l.get_meta("floor")) <= level
@@ -140,6 +154,11 @@ func show_land(c: Dictionary) -> void:
 	ground.position = Vector3(b.get_center().x, -0.03, b.get_center().y)
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stuff.add_child(ground)
+	if terrain in ["space", "moon"]:
+		ground.visible = terrain == "moon"
+		_outside(b, Campus.map(c))
+		_lamps(c)
+		return
 	if terrain in ["sea", "mine"]:
 		_buried(b, Campus.map(c))
 		_lamps(c)
@@ -274,6 +293,152 @@ func _buried(b: Rect2i, map: Dictionary) -> void:
 	n.mesh = m.mesh(Mats.all())
 	_stuff.add_child(n)
 
+## Above the air: stars all around, the Earth, and what a station or a base needs.
+func _outside(b: Rect2i, map: Dictionary) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 57
+	var box := Rect2()
+	for cell in map.room:
+		box = Rect2(cell.x, cell.z, 1, 1) if box.size == Vector2.ZERO else box.merge(Rect2(cell.x, cell.z, 1, 1))
+	var mid := Vector3(box.get_center().x, 0, box.get_center().y)
+	var stars := MultiMesh.new()
+	stars.transform_format = MultiMesh.TRANSFORM_3D
+	stars.use_colors = true
+	var dot := BoxMesh.new()
+	dot.size = Vector3.ONE
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.vertex_color_use_as_albedo = true
+	dot.material = glow
+	stars.mesh = dot
+	stars.instance_count = 1500
+	for i in stars.instance_count:
+		var way := Vector3(r.randfn(), r.randfn(), r.randfn()).normalized()
+		if terrain == "moon":
+			way.y = absf(way.y)
+		stars.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * r.randf_range(0.5, 1.9)), mid + way * 620.0))
+		stars.set_instance_color(i, Color("ffffff").lerp([Color("a9c4ff"), Color("ffd9a8")][i % 2], r.randf() * 0.6).darkened(r.randf() * 0.6))
+	var many := MultiMeshInstance3D.new()
+	many.multimesh = stars
+	many.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stuff.add_child(many)
+	var earth := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radial_segments = 96
+	ball.rings = 48
+	ball.radius = 260.0 if terrain == "space" else 34.0
+	ball.height = ball.radius * 2.0
+	earth.mesh = ball
+	earth.material_override = Mats.earth()
+	earth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	earth.position = mid + (Vector3(-70, -390, 40) if terrain == "space" else Vector3(-190, 130, -330))
+	earth.rotation = Vector3(0.5, 0.4, 0.3)
+	_stuff.add_child(earth)
+	var m := Mold.new()
+	var far := box.grow(4.0)
+	if terrain == "space":
+		var c := Vector3(far.get_center().x, 0, far.get_center().y)
+		m.look(0.55, 0.35).box(c + Vector3(0, -0.32, 0), Vector3(far.size.x, 0.5, far.size.y), Color("8f99a6"), 0.1)
+		m.look(0.6, 0.3)
+		for k in int(far.size.x / 4.0): # plates of the deck
+			m.box(Vector3(far.position.x + 2.0 + k * 4.0, -0.06, c.z), Vector3(0.07, 0.03, far.size.y), Color("5f6975"), 0.0)
+		for k in int(far.size.y / 4.0):
+			m.box(Vector3(c.x, -0.06, far.position.y + 2.0 + k * 4.0), Vector3(far.size.x, 0.03, 0.07), Color("5f6975"), 0.0)
+		for z in [far.position.y + 0.15, far.end.y - 0.15]:
+			m.look(0.4, 0.0, 0.9).box(Vector3(c.x, 0.0, z), Vector3(far.size.x, 0.05, 0.12), Color("f0a24a"), 0.0)
+		m.look(0.5, 0.5)
+		for k in int(far.size.x / 6.0) + 1: # the frame that carries it
+			var x := far.position.x + k * 6.0
+			m.rod(Vector3(x, -0.6, far.position.y + 1.0), Vector3(x + 3.0, -4.0, c.z), 0.12, Color("a7b0ba"), 6)
+			m.rod(Vector3(x, -0.6, far.end.y - 1.0), Vector3(x + 3.0, -4.0, c.z), 0.12, Color("a7b0ba"), 6)
+		m.rod(Vector3(far.position.x - 8.0, -4.0, c.z), Vector3(far.end.x + 8.0, -4.0, c.z), 0.35, Color("a7b0ba"), 10)
+		for side in [-1.0, 1.0]: # wings that drink the sun
+			var from := far.position.x if side < 0.0 else far.end.x
+			m.look(0.5, 0.5).rod(Vector3(from, -0.4, c.z), Vector3(from + side * 62.0, -0.4, c.z), 0.3, Color("c3cad1"), 10)
+			for k in 5:
+				var x: float = from + side * (8.0 + k * 11.5)
+				for q in [-1.0, 1.0]:
+					m.look(0.25, 0.4).box(Vector3(x, -0.3, c.z + q * 14.0), Vector3(9.6, 0.12, 25.0), Color("b9924a"), 0.02)
+					m.look(0.12, 0.35, 0.05).box(Vector3(x, -0.22, c.z + q * 14.0), Vector3(9.2, 0.05, 24.6), Color("1b2f63"), 0.0)
+					m.look(0.3, 0.4)
+					for g in 9:
+						m.box(Vector3(x, -0.18, c.z + q * (2.8 + g * 2.8)), Vector3(9.2, 0.02, 0.06), Color("8fa3cf"), 0.0)
+					for g in 3:
+						m.box(Vector3(x - 2.3 + g * 2.3, -0.18, c.z + q * 14.0), Vector3(0.06, 0.02, 24.6), Color("8fa3cf"), 0.0)
+		for k in 4: # white sheets that give the heat away
+			m.look(0.7).box(Vector3(far.position.x + 8.0 + k * 9.0, 3.2, far.position.y - 4.5), Vector3(7.6, 0.12, 8.0), Color("e9edf0"), 0.02)
+			m.look(0.5, 0.5).rod(Vector3(far.position.x + 8.0 + k * 9.0, -0.3, far.position.y + 0.5), Vector3(far.position.x + 8.0 + k * 9.0, 3.1, far.position.y - 3.0), 0.12, Color("a7b0ba"), 8)
+		_ship(m, Vector3(far.end.x - 9.0, 0.0, far.end.y + 5.0), true)
+	else:
+		for k in 46: # craters
+			var a := r.randf() * TAU
+			var d := r.randf_range(14.0, 150.0)
+			var at := Vector3(mid.x + cos(a) * (box.size.x / 2.0 + d), -0.02, mid.z + sin(a) * (box.size.y / 2.0 + d))
+			var wide := r.randf_range(1.2, 7.5) * (1.0 + d / 120.0)
+			m.look(0.98).turn(at, [Vector2(wide * 1.5, 0.0), Vector2(wide * 1.12, wide * 0.13), Vector2(wide, wide * 0.15), Vector2(wide * 0.86, wide * 0.05), Vector2(wide * 0.5, 0.03), Vector2(0.01, 0.03)], Color("8b8a8a").lerp(Color("6f6e70"), r.randf()), 26)
+		for k in 60:
+			var a := r.randf() * TAU
+			var d := r.randf_range(5.0, 90.0)
+			m.look(0.98).ball(Vector3(mid.x + cos(a) * (box.size.x / 2.0 + d), 0.0, mid.z + sin(a) * (box.size.y / 2.0 + d)), Vector3(r.randf_range(0.2, 1.4), r.randf_range(0.15, 0.9), r.randf_range(0.2, 1.3)), Color("7d7c7e").darkened(r.randf() * 0.25), 7)
+		for k in 16: # hills at the edge of the plain
+			var a := TAU * k / 16.0 + r.randf() * 0.3
+			m.look(0.98).ball(Vector3(mid.x + cos(a) * 250.0, -9.0, mid.z + sin(a) * 250.0), Vector3(r.randf_range(38.0, 70.0), r.randf_range(18.0, 40.0), r.randf_range(30.0, 60.0)), Color("77767a"), 16)
+		for k in 12: # panels in two rows
+			var x := far.position.x + 3.0 + (k % 6) * 8.4
+			var z := far.position.y - 6.0 - (k / 6) * 8.0
+			m.look(0.4, 0.5).rod(Vector3(x, 0, z), Vector3(x, 2.2, z), 0.12, Color("b4bbc2"), 8)
+			var keep := m.at
+			m.at = keep * Transform3D(Basis(Vector3.RIGHT, 0.75), Vector3(x, 2.5, z))
+			m.look(0.12, 0.35, 0.04).box(Vector3.ZERO, Vector3(7.4, 0.1, 5.2), Color("1b2f63"), 0.01)
+			m.at = keep
+		for k in 3: # greenhouses
+			var at := Vector3(far.end.x + 9.0, 0, far.position.y + 7.0 + k * 13.0)
+			m.on("solid").look(0.9).cylinder(at, 5.2, 0.35, Color("cfd4d8"), 32)
+			for q in 26:
+				var a := r.randf() * TAU
+				var d := r.randf_range(0.4, 4.2)
+				m.look(0.9).ball(at + Vector3(cos(a) * d, 0.7, sin(a) * d), Vector3(0.5, r.randf_range(0.4, 0.9), 0.5), [Color("5f9a4a"), Color("7fb158"), Color("c9583e")][q % 3 if q % 9 == 0 else q % 2], 8)
+			var dome := []
+			for q in 11:
+				dome.append(Vector2(cos(PI / 2.0 * q / 10.0) * 5.0, sin(PI / 2.0 * q / 10.0) * 4.0))
+			m.on("glass").look(0.05, 0.1).turn(at + Vector3(0, 0.35, 0), dome, Color("bfe3ef", 0.24), 32)
+			m.on("solid")
+		var car := Vector3(far.position.x + 14.0, 0, far.end.y + 7.0) # a rover
+		m.look(0.5, 0.2).box(car + Vector3(0, 1.0, 0), Vector3(3.6, 0.5, 2.0), Color("e9ebee"), 0.12)
+		m.look(0.15, 0.3).box(car + Vector3(0.7, 1.7, 0), Vector3(1.7, 1.0, 1.7), Color("24323f"), 0.3)
+		for x in [-1.3, 0.0, 1.3]:
+			for z in [-1.15, 1.15]:
+				m.at = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), car + Vector3(x, 0.5, z))
+				m.look(0.8, 0.3).cylinder(Vector3(0, -0.18, 0), 0.5, 0.36, Color("4b5057"), 18)
+		m.at = Transform3D.IDENTITY
+		m.look(0.9).box(car + Vector3(-24.0, -0.01, 1.2), Vector3(46.0, 0.03, 0.4), Color("5f5e61"), 0.0) # its tracks
+		m.box(car + Vector3(-24.0, -0.01, -1.2), Vector3(46.0, 0.03, 0.4), Color("5f5e61"), 0.0)
+		_ship(m, Vector3(far.end.x + 3.0, 0.0, far.end.y + 13.0), false)
+	var n := MeshInstance3D.new()
+	n.mesh = m.mesh(Mats.all())
+	_stuff.add_child(n)
+
+## A ship that waits: beside the deck, or on its legs.
+static func _ship(m: Mold, at: Vector3, floats: bool) -> void:
+	var keep := m.at
+	m.at = keep * (Transform3D(Basis(Vector3(0, 0, 1), -PI / 2.0), at + Vector3(-7.0, 1.2, 0)) if floats else Transform3D(Basis.IDENTITY, at + Vector3(0, 1.6, 0)))
+	m.look(0.35, 0.25).cylinder(Vector3.ZERO, 1.5, 8.0, Color("eef0f2"), 28)
+	var nose := []
+	for k in 9:
+		nose.append(Vector2(cos(PI / 2.0 * k / 8.0) * 1.5, sin(PI / 2.0 * k / 8.0) * 3.2))
+	m.turn(Vector3(0, 8.0, 0), nose, Color("e67a2e"), 28)
+	m.look(0.3, 0.3).cylinder(Vector3(0, 5.6, 0), 1.53, 0.5, Color("24303c"), 28)
+	m.look(0.5, 0.6).cylinder(Vector3(0, -0.9, 0), 0.75, 0.9, Color("5c646d"), 22, 0.45)
+	for k in 4:
+		var a := TAU * k / 4.0 + 0.4
+		var way := Vector3(cos(a), 0, sin(a))
+		if floats:
+			m.look(0.4, 0.3).rod(way * 1.4 + Vector3(0, 0.4, 0), way * 2.6 + Vector3(0, -0.8, 0), 0.16, Color("c9ced4"), 6, 0.05)
+		else:
+			m.look(0.4, 0.5).rod(way * 1.4 + Vector3(0, 1.0, 0), way * 3.0 + Vector3(0, -1.55, 0), 0.14, Color("aab2ba"), 8)
+			m.cylinder(way * 3.0 + Vector3(0, -1.6, 0), 0.45, 0.12, Color("aab2ba"), 14)
+	m.at = keep
+
 static func _flat(m: Mold, r: Rect2, y: float, c: Color) -> void:
 	m.quad([Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y)], [Vector3.UP], c)
 
@@ -327,7 +492,41 @@ func _neighbours(m: Mold, r: RandomNumberGenerator, b: Rect2i, road_z: float) ->
 			for f in int(h / 3.2):
 				m.box(Vector3(x + w / 2.0, 1.9 + f * 3.2, z), Vector3(w - 1.6, 1.4, d + 0.08), Color("3d5266"), 0.0)
 				m.box(Vector3(x + w / 2.0, 1.9 + f * 3.2, z), Vector3(w + 0.08, 1.4, d - 1.6), Color("3d5266"), 0.0)
+			for f in int(h / 3.2): # who is still at work over there
+				for k in int((w - 2.0) / 2.2):
+					if r.randf() < 0.24:
+						for q in [-1.0, 1.0]:
+							_late.append(Transform3D(Basis.IDENTITY, Vector3(x + 1.6 + k * 2.2, 1.9 + f * 3.2, z + q * (d / 2.0 + 0.07))))
 			x += w + r.randf_range(8.0, 22.0)
+	_light_up()
+
+var _late := [] # lit windows of the neighbours
+var _lit: MultiMeshInstance3D
+
+## One bright pane for every window behind which somebody still works; seen only at night.
+func _light_up() -> void:
+	if _late.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var box := BoxMesh.new()
+	box.size = Vector3(1.7, 1.2, 0.04)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.vertex_color_use_as_albedo = true
+	box.material = glow
+	mm.mesh = box
+	mm.instance_count = _late.size()
+	for i in _late.size():
+		mm.set_instance_transform(i, _late[i])
+		mm.set_instance_color(i, [Color("e8b66a"), Color("d99a55"), Color("b9c7d9"), Color("caa877")][i % 4].darkened((i % 7) * 0.05))
+	_lit = MultiMeshInstance3D.new()
+	_lit.multimesh = mm
+	_lit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lit.visible = night > 0.55
+	_stuff.add_child(_lit)
+	_late = []
 
 static var _tree_sets := {}
 
@@ -432,15 +631,12 @@ static func _car(m: Mold, c: Color) -> void:
 		m.look(0.2, 0.0, 0.6).box(Vector3(x * 0.82, 0.6, 2.14), Vector3(0.34, 0.13, 0.05), Color("fff6dd"), 0.02)
 		m.look(0.2, 0.0, 0.5).box(Vector3(x * 0.82, 0.62, -2.14), Vector3(0.34, 0.11, 0.05), Color("d0342a"), 0.02)
 
-func _cars(r: RandomNumberGenerator, px: float, road_z: float, n: int, b: Rect2i) -> void:
+func _cars(r: RandomNumberGenerator, px: float, road_z: float, n: int, _b: Rect2i) -> void:
 	var m := Mold.new()
 	for k in n:
 		if r.randf() < 0.78:
 			m.at = Transform3D(Basis(Vector3.UP, PI if r.randf() < 0.5 else 0.0), Vector3(px + k * 2.9 + 1.45, 0.03, road_z - 5.5))
 			_car(m, [Color("c9ccd0"), Color("35506e"), Color("9c2f2a"), Color("2c3138"), Color("e0e2e4"), Color("4c6b57")][r.randi() % 6])
-	for k in 4:
-		m.at = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(b.position.x - 40.0 + k * (b.size.x + 90.0) / 3.0 + r.randf() * 8.0, 0.03, road_z + 6.3))
-		_car(m, [Color("d7a33b"), Color("7d868f"), Color("3a5f86"), Color("e0e2e4")][k])
 	var node := MeshInstance3D.new()
 	node.mesh = m.mesh(Mats.all())
 	_stuff.add_child(node)

@@ -124,7 +124,7 @@ static func negotiate(w: Dictionary, id: int) -> String:
 	if int(o.tries) >= 2:
 		return "They won't talk about the price again."
 	o.tries = int(o.tries) + 1
-	var p: float = 0.35 + 0.3 * Staff.eff(w, "finance") + (score(w) - 50.0) / 160.0
+	var p: float = 0.35 + Founder.fx(w, "deal") + 0.3 * Staff.eff(w, "finance") + (score(w) - 50.0) / 160.0
 	if R.chance(w, p):
 		o.pre *= 1.1
 		o.share = o.amount / (o.pre + o.amount)

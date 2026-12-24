@@ -112,7 +112,7 @@ func _ready() -> void:
 	get_tree().quit(1 if failed else 0)
 
 func _box(index: int) -> LineEdit:
-	var list := _all(_root(), []).filter(func(n): return n is LineEdit and n.is_visible_in_tree())
+	var list := _all(_root(), []).filter(func(n): return n is LineEdit and n.name != "Search" and n.is_visible_in_tree())
 	return list[index] if index < list.size() else LineEdit.new()
 
 func _box_under(name: String) -> LineEdit:

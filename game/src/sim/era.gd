@@ -34,9 +34,12 @@ const AGES := [
 	{"year": 2020, "name": "Large language models", "text": "Models write text that people like to read. Computing decides who can take part."},
 	{"year": 2023, "name": "Everybody talks to AI", "text": "Assistants are in every office and every phone. Money pours in, and so do rivals."},
 	{"year": 2027, "name": "Machines that reason", "text": "All methods are known, and the race is open. The world after this has not been written yet."},
+	{"year": 2034, "name": "Machines with hands", "text": "Robots carry, cook and repair. What was software yesterday stands in the kitchen today."},
+	{"year": 2040, "name": "Above the clouds", "text": "Stations in orbit, energy from fusion and computers nobody quite understands. The largest companies look up."},
 ]
 ## Things that happened to the whole industry: [when, kind of event]
 const HISTORY := [[2001.2, "downturn"], [2008.7, "downturn"], [2012.8, "breakthrough"], [2016.2, "viral"], [2017.5, "breakthrough"], [2020.9, "gpu_shortage"], [2022.2, "energy_crisis"], [2022.9, "viral"], [2023.1, "boom"], [2023.4, "talent_war"]]
+const FUTURE := 2040 # the only later year in which a company can open: everything until then is known
 const AHEAD := 2.0 # years before its time that a laboratory can work on a topic
 
 # the day in view; use() sets it before anything else runs
@@ -63,7 +66,7 @@ static func turn(first: int, day: int) -> void:
 		crowd = 1.0
 		price = 1.0
 		data = 1.0
-		ceiling = 78.0 + (year - LAST) * 6.0
+		ceiling = 78.0 + (year - maxf(LAST, first)) * 6.0 # rivals begin where the company begins
 		return
 	size = pow(10.0, _read("size", year))
 	chips = pow(2.0, (LAST - year) / 5.0)
@@ -119,10 +122,10 @@ static func daily(w: Dictionary) -> void:
 		for h in HISTORY:
 			if h[0] > before and h[0] <= year and not w.events.any(func(e): return e.kind == h[1]):
 				Events.start(w, h[1])
-		for a in AGES:
-			if a.year > before and a.year <= year and int(w.day) > 1:
-				World.news(w, "world", "A new age begins: {age}.", {"age": "=" + a.name})
-				World.timeline(w, "A new age begins: {age}.", {"age": "=" + a.name})
+	for a in AGES:
+		if a.year > before and a.year <= year and int(w.day) > 1:
+			World.news(w, "world", "A new age begins: {age}.", {"age": "=" + a.name})
+			World.timeline(w, "A new age begins: {age}.", {"age": "=" + a.name})
 
 static var _items := []
 

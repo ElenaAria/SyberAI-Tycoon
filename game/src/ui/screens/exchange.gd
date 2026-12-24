@@ -10,7 +10,7 @@ static func tabs(app: App, now: String, list: Array) -> Control:
 	return Ui.flow(out, 8)
 
 const MONEY := [["investors", "Investors"], ["stock", "Stock exchange"]]
-const OTHERS := [["rivals", "Competitors"], ["startups", "Start-ups for sale"]]
+const OTHERS := [["rivals", "Competitors"], ["startups", "Start-ups for sale"], ["pacts", "Patents and alliances"]]
 
 static func stock(app: App, w: Dictionary) -> Control:
 	var s := Stock.of(w)
@@ -118,7 +118,7 @@ static func _startup(app: App, w: Dictionary, s: Dictionary) -> Control:
 		rows.append([Ui.col([Ui.strong(Startups.KINDS[k].name, {}, 14), Ui.soft(Startups.KINDS[k].text, {}, 13)], 0), what])
 	var warn := []
 	if s.has.has("team"):
-		var free := maxi(0, Campus.desk_room(w) - Centre.in_office(w))
+		var free := maxi(0, Campus.desk_room(w) - Life.desks(w))
 		if free < int(s.has.team.n):
 			warn.append(Ui.para("Only {n} desks are free: the others would leave.", {"n": free}, 13, Ui.AMBER))
 	if s.has.has("customers") and not Products.live(w).any(func(p): return p.segment == s.segment):

@@ -64,6 +64,13 @@ static func new_game(app: App, b: VBoxContainer) -> void:
 			out[k] = table[k].name
 		return out
 	b.add_child(Ui.row([Ui.field("Company name", Ui.entry(f.name, func(s): f.name = s, "Northlight AI")), Ui.field("Your name", Ui.entry(f.founder, func(s): f.founder = s, "Founder"))], 16))
+	if not f.has("look"):
+		f["look"] = Look.any(int(f.seed))
+		f["past"] = "open"
+	var face := Ui.face(Look.pack(f.look), 58.0)
+	b.add_child(Ui.row([face, Ui.field("What you did before", Ui.pick(names.call(Founder.PASTS), f.past, func(k): f.past = k; app.redraw_dialog()), Founder.PASTS[f.past].text), Ui.field("Your face", Ui.button("Change your looks" if not f.get("mirror", false) else "That's me", func(): f["mirror"] = not f.get("mirror", false); app.redraw_dialog()))], 16))
+	if f.get("mirror", false):
+		b.add_child(You.portrait(f.look, app.redraw_dialog))
 	b.add_child(Ui.field("What the company is about", Ui.entry(f.about, func(s): f.about = s, "One sentence, for the company profile")))
 	var marks := Ui.row([], 6)
 	for i in 6:
@@ -93,6 +100,7 @@ static func new_game(app: App, b: VBoxContainer) -> void:
 	for y in range(Era.FIRST, Era.LAST + 1):
 		var a := Era.age_at(y)
 		years[y] = "%d: %s" % [y, T.t(a.name)] if int(a.year) == y else str(y)
+	years[Era.FUTURE] = "%d: %s" % [Era.FUTURE, T.t(Era.age_at(Era.FUTURE).name)]
 	b.add_child(Ui.row([Ui.field("The company opens in January of", Ui.pick(years, int(f.start), func(k): f.start = k; app.redraw_dialog()), Era.age_at(f.start).text),
 		Ui.field("Difficulty", Ui.pick(names.call(C.DIFFICULTY), f.difficulty, func(k): f.difficulty = k; app.redraw_dialog()), C.DIFFICULTY[f.difficulty].text)], 16))
 	b.add_child(Ui.row([Ui.field("Home region", Ui.pick(names.call(C.REGIONS), f.region, func(k): f.region = k)), Ui.field("First market", Ui.pick(focus, f.focus, func(k): f.focus = k))], 16))
@@ -101,6 +109,7 @@ static func new_game(app: App, b: VBoxContainer) -> void:
 	b.add_child(Ui.row([Ui.field("World events", Ui.pick({"calm": "Rare", "normal": "Now and then", "volatile": "Often"}, f.events, func(k): f.events = k)), Ui.field("World number", number)], 16))
 	var open := Ui.button("Open the doors", func():
 		var o: Dictionary = f.duplicate()
+		o.look = Look.pack(f.look)
 		if o.name.strip_edges() == "":
 			o.name = "Northlight AI"
 		if o.founder.strip_edges() == "":

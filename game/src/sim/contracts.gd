@@ -64,7 +64,7 @@ static func fit(w: Dictionary, c: Dictionary) -> Dictionary:
 
 static func win_chance(w: Dictionary, c: Dictionary, ask := 1.0) -> float:
 	var over: float = (Rnd.best_capability(w) - c.need_cap) / 25.0
-	var p: float = 0.62 + 0.25 * Staff.eff(w, "sales") + clampf(over, -0.3, 0.2) + (0.12 if c.demo else 0.0) - (ask - 1.0) * 2.6
+	var p: float = 0.62 + 0.25 * Staff.eff(w, "sales") + clampf(over, -0.3, 0.2) + (0.12 if c.demo else 0.0) - (ask - 1.0) * 2.6 + Founder.fx(w, "deal")
 	if c.public:
 		p -= 0.15 - 0.15 * Staff.eff(w, "legal")
 	return clampf(p, 0.02, 0.97)

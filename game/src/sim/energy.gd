@@ -45,6 +45,8 @@ const CLIMATE := {
 	"mine": {"mean": 12.0, "swing": 0.0, "sun": 0.0, "wind": 0.0, "calm": true, "wear": 0.8},
 	"polar": {"mean": -9.0, "swing": 11.0, "sun": 2.1, "wind": 0.36, "open": true, "wear": 0.9},
 	"desert": {"mean": 29.0, "swing": 8.0, "sun": 8.0, "wind": 0.2, "dry": true, "wear": 1.6},
+	"orbit": {"mean": -30.0, "swing": 0.0, "sun": 24.0, "wind": 0.0, "calm": true, "open": true, "wear": 1.3},
+	"moon": {"mean": -20.0, "swing": 0.0, "sun": 12.0, "wind": 0.0, "calm": true, "open": true, "wear": 1.5},
 	"deep": {"mean": 7.0, "swing": 1.0, "sun": 0.0, "wind": 0.0, "calm": true, "open": true, "wear": 0.45},
 }
 const TARIFFS := {
@@ -163,7 +165,7 @@ static func line(w: Dictionary) -> float:
 
 ## The climate a site stands in: its region's, unless it is a special place.
 static func clime(s: Dictionary) -> String:
-	return Ai.SITES[s.kind].get("climate", s.region)
+	return Ai.SITES[s.kind].get("climate", s.region) if Ai.SITES.has(s.kind) else s.region
 
 ## kW that the lines and transformers of a building carry.
 static func feed(w: Dictionary, p: int) -> float:
@@ -357,7 +359,8 @@ static func flows(w: Dictionary, p: int, day := -1) -> Dictionary:
 	var load: float = o.draw
 	var panels: float = fx.get("kwp", 0.0) * sun(region, day) * 0.85 * effect_solar(w) * (0.25 if day >= 0 and weather(region, day) == "snow" else 1.0) # snow lies on them
 	var turbines: float = fx.get("wind", 0.0) * 24.0 * wind(region, day)
-	var steady: float = fx.get("steady", 0.0) * 24.0
+	var sunlit: float = Ai.SITES[Centre.find(w, p).kind].get("sunlit", 0.0) if p != 0 and Ai.SITES.has(Centre.find(w, p).get("kind", "")) else 0.0
+	var steady: float = (fx.get("steady", 0.0) + sunlit) * 24.0
 	var by_day := load * SUN_HOURS
 	var by_night := load * (24.0 - SUN_HOURS)
 	# what blows and burns all day is used first
@@ -373,7 +376,7 @@ static func flows(w: Dictionary, p: int, day := -1) -> Dictionary:
 	var shift := 0.0
 	if p == 0 and w.energy.tariff == "night" or Rnd.effect(w, "trade") > 0.0:
 		shift = minf(keep - charge, maxf(0.0, by_day - d - straight))
-	return {"load": load * 24.0, "panels": panels, "turbines": turbines, "steady": steady, "used": d + n + straight + back, "stored": charge, "back": back, "sold": spare - charge, "shift": shift, "grid": load * 24.0 - d - n - straight - back}
+	return {"load": load * 24.0, "panels": panels, "turbines": turbines, "steady": steady, "used": d + n + straight + back, "stored": charge, "back": back, "sold": 0.0 if sunlit > 0.0 else spare - charge, "shift": shift, "grid": load * 24.0 - d - n - straight - back}
 
 ## The market price of a kilowatt hour in a region today.
 static func market(w: Dictionary, region: String) -> float:
@@ -468,6 +471,8 @@ static func bill(w: Dictionary, day := -1) -> Dictionary:
 	return out
 
 static func month_cost(w: Dictionary) -> float:
+	if not w.has("campus") or not w.has("energy"): # a save of an early version, on its way to today's
+		return 0.0
 	return bill(w).cost * HOURS / 24.0
 
 static func month_income(w: Dictionary) -> float:

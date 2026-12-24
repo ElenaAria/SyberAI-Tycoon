@@ -68,6 +68,10 @@ func _ready() -> void:
 		await _weather(app, w)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("--next"): # everything that came with 0.12
+		await _next(app, w)
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("--estate"): # data centres with tenants, failures and everything around them
 		await _estate(app, w)
 		get_tree().quit()
@@ -239,6 +243,361 @@ func _weather(app: App, w: Dictionary) -> void:
 		for i in 130: await get_tree().process_frame
 		await _shot("place-" + k)
 		app.visit(0)
+
+func _next(app: App, w: Dictionary) -> void:
+	w.co.stage = 4
+	w.fin.cash += 9e8
+	w.fin.paid_in += 9e8
+	for d in w.depts:
+		w.depts[d].open = true
+	for r in ["scientist", "scientist", "scientist", "scientist", "infra_engineer", "marketer", "lawyer", "seller"]:
+		w.staff.append(Staff.make_person(w, r, 2))
+	Staff.recount(w)
+	World.tick(w)
+	w.cfg.events = 0.0 # no windows in front of the pictures
+	w.crisis.open = {}
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="): only = a.substr(7)
+	for part in ["race", "talk", "robots", "founder", "life", "abroad", "pacts", "state", "arena", "photo", "beyond", "former", "social", "guard", "looks"]:
+		if only == "" or part in only.split(","):
+			await call("_n_" + part, app, w)
+
+func _n_race(app: App, w: Dictionary) -> void:
+	app.go("race")
+	await _shot("race-0")
+	Race._begin(w)
+	w.race.told = ""
+	app.go("race")
+	await _shot("race-1")
+	Race.join(w)
+	for i in 14:
+		w.race.history.append({"day": int(w.day) + i * 30, "go": i * 4.0, "safe": i * 3.1, "rival": 4.0 + i * 3.6})
+	w.race.go = 56.0
+	w.race.safe = 43.0
+	app.go("race")
+	await _shot("race-2")
+	for e in Race.ENDS:
+		w.race.end = e
+		w.race.end_rival = "Lumo Studio"
+		if e in ["golden", "council", "throne", "off", "storm", "escape"]:
+			Finale.ending(app, w)
+			await _shot("end-" + e)
+			app.close_dialog()
+	w.race.end = "council"
+	app.go("story")
+	await _shot("story")
+	w.race = Race.fresh()
+
+func _n_talk(app: App, w: Dictionary) -> void:
+	var m: Dictionary = w.models[-1]
+	for d in m.skills: m.skills[d] += 14.0
+	var log := []
+	for k in ["sum", "poem", "river", "cook"]:
+		var a := Talk.ask(w, int(m.id), k)
+		log.append({"ask": k, "text": a.text, "vars": a.vars, "level": a.level, "slip": a.slip, "born": Time.get_ticks_msec() - 90000, "rival": {}})
+	app.ui_state["chat"] = {int(m.id): log}
+	app.go("talk", int(m.id))
+	await _shot("talk")
+
+func _n_robots(app: App, w: Dictionary) -> void:
+	var m: Dictionary = w.models[-1]
+	app.go("robots")
+	await _shot("robots-0")
+	var k := 0
+	for x in [["Findik", "helper", "wheels"], ["Usta", "mender", "tracks"], ["Ayse", "carer", "legs"]]:
+		Robots.of(w).made.append({"id": 900 + k, "name": x[0], "kind": x[1], "body": x[2], "grade": ["solid", "solid", "fine"][k], "model": m.id, "skill": 55.0, "day": 0, "stock": 240, "make": 60, "ask": 1.0, "sold": 1200, "flaw": k == 0, "known": k == 0, "back": 0})
+		k += 1
+	w.robots.line = 2
+	w.robots.own = [{"made": 900, "place": 0, "n": 3}]
+	app.go("robots")
+	await _shot("robots")
+	app.go("campus")
+	app.world.sync(w)
+	Game.speed = 2
+	for i in 200: await get_tree().process_frame
+	Game.speed = 0
+	app.world.rig.far = 11.0
+	for x in app.world.walkers.list:
+		app.world.rig.focus(x.node.position)
+		break
+	for i in 60: await get_tree().process_frame
+	await _shot("robots-3d")
+
+func _n_founder(app: App, w: Dictionary) -> void:
+	Founder.person(w).look = Look.pack({"skin": 1, "hair": 1, "cut": 3, "shirt": 4, "glasses": 1, "beard": 1})
+	w.founder.past = "lab"
+	w.founder.fame = 34.0
+	for id in ["curious", "reader", "listener", "speaker"]: Founder.learn(w, id)
+	Founder.begin(w, "book")
+	Founder._log(w, "An interview.")
+	app.go("founder")
+	await _shot("founder")
+	You.mirror(app, w)
+	await _shot("mirror")
+	app.close_dialog()
+	app.go("campus")
+	app.world.sync(w)
+	app.world.crowd.forget(int(Founder.person(w).id))
+	app.world.sync(w)
+	Game.speed = 2
+	for i in 60: await get_tree().process_frame
+	Game.speed = 0
+	app.world.choose("person", int(Founder.person(w).id))
+	app.world.rig.far = 9.0
+	app.world.rig.focus(app.world.crowd.people[int(Founder.person(w).id)].node.position)
+	for i in 80: await get_tree().process_frame
+	await _shot("founder-3d")
+
+func _n_life(app: App, w: Dictionary) -> void:
+	app.go("life")
+	await _shot("life-0")
+	for k in ["food", "kids", "sport"]: Life.set_perk(w, k, true)
+	Life.set_home(w, 1)
+	Life.party(w, "trip")
+	Life.adopt(w, "Pamuk", 0)
+	app.go("life")
+	await _shot("life")
+	app.go("campus")
+	app.world.sync(w)
+	Game.speed = 2
+	for i in 260: await get_tree().process_frame
+	Game.speed = 0
+	app.world.building.low = true
+	app.world.building.refresh()
+	app.world.choose("cat", 1)
+	app.world.rig.yaw += PI # it likes to sit behind a wall
+	app.world.rig.pitch = deg_to_rad(60.0)
+	app.world.rig.focus(app.world.walkers.list[0].node.position, 7.0)
+	for i in 80: await get_tree().process_frame
+	print("cat at ", app.world.walkers.list[0].node.global_position, " on the screen ", app.world.rig.camera.unproject_position(app.world.walkers.list[0].node.global_position), " visible ", app.world.walkers.list[0].node.is_visible_in_tree())
+	await _shot("cat-3d")
+
+func _n_abroad(app: App, w: Dictionary) -> void:
+	for r in ["pacific", "atlantic"]:
+		if not w.infra.regions.has(r): w.infra.regions.append(r)
+	w.branches.append(Abroad.make(w, "pacific", 1, 0))
+	var b: Dictionary = w.branches[0]
+	b.ready = true
+	for k in 14: Abroad.hire(w, int(b.id), Abroad.ROLES[k % 5], 1)
+	app.go("infra")
+	await _shot("abroad-0")
+	var roll: ScrollContainer = app.find_children("*", "ScrollContainer", true, false).filter(func(x): return x.is_visible_in_tree() and x.size.x > 700.0)[0]
+	roll.scroll_vertical = 5000
+	await _shot("abroad")
+	app.visit(int(b.id))
+	app.world.sync(w)
+	Game.speed = 2
+	for i in 160: await get_tree().process_frame
+	await _shot("abroad-day")
+	Game.speed = 0
+	app.world.hour = 14.0
+	for i in 60: await get_tree().process_frame
+	await _shot("abroad-night")
+	app.start_building()
+	await _shot("abroad-build")
+	app.leave_building()
+	app.world.hour = 10.0
+	app.visit(0)
+
+func _n_pacts(app: App, w: Dictionary) -> void:
+	var o := Pacts.of(w)
+	var ids: Array = w.rnd.done
+	for k in mini(4, ids.size()):
+		o.mine.append({"topic": ids[k], "day": 0, "ready": int(w.day) + 40, "granted": k != 3, "until": int(w.day) + 2000, "use": ["sell", "keep", "open", "sell"][k]})
+	o.theirs.append({"topic": ids[-1], "rival": w.rivals[1].id, "until": int(w.day) + 900, "paid": true})
+	Pacts._begin_suit(w, "ours", w.rivals[0].id, ids[1])
+	Pacts._begin_suit(w, "theirs", w.rivals[2].id, ids[-1])
+	o.deals.append({"rival": w.rivals[1].id, "kind": "study", "day": 0, "until": int(w.day) + 200})
+	app.go("pacts")
+	await _shot("pacts")
+	var roll: ScrollContainer = app.find_children("*", "ScrollContainer", true, false).filter(func(x): return x.is_visible_in_tree() and x.size.x > 700.0)[0]
+	roll.scroll_vertical = 800
+	await _shot("pacts-2")
+
+func _n_state(app: App, w: Dictionary) -> void:
+	var n := Nation.of(w)
+	n.laws = ["privacy", "energy", "fund"]
+	n.bill = {"law": "permit", "end": false, "day": int(w.day) - 30, "until": int(w.day) + 45, "push": 0.0, "tries": 1}
+	n.vote = int(w.day) + 300
+	Nation._offer(w)
+	Nation.note(w, "This is law now: {law}.", {"law": "=" + Nation.LAWS.fund.name})
+	app.go("state")
+	await _shot("state")
+	var roll: ScrollContainer = app.find_children("*", "ScrollContainer", true, false).filter(func(x): return x.is_visible_in_tree() and x.size.x > 700.0)[0]
+	roll.scroll_vertical = 800
+	await _shot("state-2")
+
+func _n_arena(app: App, w: Dictionary) -> void:
+	var m: Dictionary = w.models[-1]
+	for d in m.skills: m.skills[d] += 22.0
+	app.go("arena")
+	await _shot("arena-0")
+	Arena.enter(w, int(m.id))
+	Arena.play(w)
+	w.arena.told = 0
+	app.go("arena")
+	await _shot("arena")
+	Ring.watch(app, w)
+	for i in 260: await get_tree().process_frame
+	await _shot("arena-live")
+	for x in app.find_children("*", "Bout", true, false): x._t = 200.0
+	await _shot("arena-end")
+	app.close_dialog()
+
+func _n_former(app: App, w: Dictionary) -> void:
+	w.alumni.clear()
+	for i in 7:
+		var e: Dictionary = w.staff[-1 - i]
+		e.hired = int(w.day) - 700
+		e.morale = 20.0 + i * 13.0
+		Staff._leave(w, e, ["left", "fired", "offer"][i % 3], "Helion Labs" if i % 3 == 2 else "")
+	Alumni._found(w, w.alumni[0])
+	Alumni._found(w, w.alumni[4])
+	Alumni.invest(w, int(w.alumni[4].id))
+	w.alumni[6].wants = true
+	app.go("former")
+	await _shot("former")
+
+func _n_social(app: App, w: Dictionary) -> void:
+	w.social.followers = 48200.0
+	for i in 5: w.social.history.append([int(w.day) - 150 + i * 30, 9000.0 + i * i * 2300.0, 60.0])
+	var v := {"company": w.co.name, "product": Products.live(w)[0].name if Products.live(w) else "Kivi", "cat": "Pamuk", "founder": w.co.founder, "rival": "Helion Labs"}
+	for k in ["bad", "cat", "happy", "outage", "fear", "rival"]: Social.write(w, k, v)
+	Social.answer(w, int(w.social.posts[2].id), "sorry")
+	Social.answer(w, int(w.social.posts[4].id), "joke")
+	Social.send(w, "photo")
+	app.go("social")
+	await _shot("social")
+
+func _n_guard(app: App, w: Dictionary) -> void:
+	for i in w.staff.size(): w.staff[i].hired = maxi(0, int(w.day) - 40 - i * 53 % maxi(60, int(w.day)))
+	for k in ["keys", "lessons"]: Guard.set_on(w, k, true)
+	Guard.infect(w)
+	w.guard.mole.known = true
+	for i in 2: Guard._clue(w)
+	Guard.cross(w, int(w.guard.mole.list[0].id))
+	Guard.note(w, "A false invoice came by mail. Somebody asked twice.")
+	w.guard.known["helion"] = {"day": int(w.day), "cap": 61.0, "progress": 0.4, "cash": 4e8, "staff": 700.0}
+	app.go("guard")
+	await _shot("guard")
+
+func _n_looks(app: App, w: Dictionary) -> void:
+	app.go("campus")
+	var c: Dictionary = w.campus
+	Style.set_part(c, "wall", "brick")
+	Style.set_part(c, "roof", "lawn")
+	Style.set_part(c, "sign", "light")
+	for i in mini(8, c.rooms.size()):
+		Style.paint(c, int(c.rooms[i].id), Style.PAINTS[1 + i])
+		Style.lay(c, int(c.rooms[i].id), Style.TILES.keys()[1 + i % 5])
+	var b := Campus.bounds(c)
+	var stand := func(k: String, from: Vector2i) -> void:
+		for x in range(from.x, b.end.x - 5):
+			for z in range(from.y, b.end.y - 1):
+				if Campus.place(c, k, x, z, 0) == "": return
+	var z0 := b.end.y - 12
+	for k in ["y_fountain", "y_statue", "y_art", "y_flag", "y_tree", "y_tree", "y_bed", "y_bed", "y_hedge", "y_lamp", "y_bikes", "y_car", "y_car", "y_grill", "garden", "y_tree"]:
+		stand.call(k, Vector2i(b.position.x + 2, z0))
+	Campus.settle(w)
+	app.world._key = ""
+	app.world.sync(w)
+	app.world.set_level(9)
+	app.world.rig.pitch = deg_to_rad(33.0)
+	app.world.hour = 12.0
+	for i in 70: await get_tree().process_frame
+	await _shot("looks-day")
+	app.world.hour = 22.0
+	for i in 40: await get_tree().process_frame
+	await _shot("looks-night")
+	app.world.hour = 12.0
+	app.world.set_level(0)
+	app.start_building()
+	app.world.builder.choose("looks", "wall")
+	app.redraw()
+	for i in 40: await get_tree().process_frame
+	await _shot("looks-builder")
+	app.world.builder.choose("select", "")
+	app.world.choose("room", int(c.rooms[1].id))
+	app.redraw()
+	await _shot("looks-room")
+	app.leave_building()
+
+func _n_beyond(app: App, w: Dictionary) -> void:
+	w.day = int(20.5 * 365.2425)
+	w.co.stage = 5
+	Era.use(w)
+	AiTests.learn(w, ["reactors", "orbit", "quantum", "fusion", "moon", "light_chips"])
+	for k in ["orbit", "moon"]:
+		w.infra.sites.append(Centre.found(w, k, "atlantic", int(w.day) - 9, int(w.day), true))
+	var plot := Centre.found(w, "plot", "atlantic", int(w.day) - 9, int(w.day), true)
+	w.infra.sites.append(plot)
+	var b := Campus.bounds(plot.plan)
+	print("fusion: ", Campus.place(plot.plan, "fusion", b.position.x + 4, b.position.y + 6, 0))
+	Centre.settle(plot)
+	app.go("research")
+	await _shot("later-tree")
+	app.go("hardware")
+	await _shot("later-hardware")
+	app.go("campus")
+	app.world.sync(w)
+	for i in 3:
+		app.visit(int(w.infra.sites[-3 + i].id)) if app.has_method("visit") else app.world.show_place(int(w.infra.sites[-3 + i].id))
+		for k in 50: await get_tree().process_frame
+		await _shot("later-%s" % ["orbit", "moon", "fusion"][i])
+		if i < 2:
+			app.world.rig.pitch = deg_to_rad(16.0)
+			app.world.rig.yaw += 0.5
+			for k in 50: await get_tree().process_frame
+			await _shot("later-%s-low" % ["orbit", "moon"][i])
+
+func _n_photo(app: App, w: Dictionary) -> void:
+	w.album = []
+	Album.monthly(w)
+	app.go("campus")
+	app.world.sync(w)
+	app.world.traffic.deliver()
+	var c: Dictionary = w.campus.duplicate(true)
+	var b := Campus.bounds(c)
+	for x in range(b.position.x + 2, b.end.x - 12):
+		if Campus.stamp(c, Build.BLUEPRINTS.office4, x, b.position.y + 1, 0) == "": break
+	Campus.build(w, c)
+	w.day += 40
+	Album.monthly(w)
+	app.world.sync(w)
+	Game.speed = 1
+	for i in 330: await get_tree().process_frame
+	await _shot("works")
+	Game.speed = 0
+	app.take_photos()
+	app.world.hour = 22.0
+	for i in 40: await get_tree().process_frame
+	await _shot("photo-night")
+	app.world.set_level(9)
+	app.world.rig.pitch = deg_to_rad(24.0)
+	for i in 60: await get_tree().process_frame
+	await _shot("photo-roof")
+	print("picture: ", (await app.photo.shoot(shots + "/taken") != ""))
+	app.world.hour = 12.0
+	app.photo.play()
+	for i in 50: await get_tree().process_frame
+	await _shot("film")
+	for i in 600:
+		await get_tree().process_frame
+		if not app.photo.playing(): break
+	app.leave_photo()
+	await _shot("photo-after")
+	app.start_building()
+	app.world.builder.choose("print", "office4")
+	app.ui_state["prints"] = "own"
+	w.campus.blueprints.append(Share.floor_print(w.campus, 0, "Our house"))
+	app.world.builder.draft.blueprints = w.campus.blueprints
+	app.redraw()
+	await _shot("plans")
+	Site._bring(app, app.world.builder)
+	await _shot("plans-2")
+	app.close_dialog()
+	app.leave_building()
 
 func _estate(app: App, w: Dictionary) -> void:
 	w.co.stage = 4

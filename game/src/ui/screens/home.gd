@@ -156,7 +156,7 @@ static func needs(w: Dictionary, need: Dictionary) -> Array:
 
 static func progress(app: App, w: Dictionary) -> Control:
 	var stage := int(w.co.stage)
-	var page := Ui.col([Screens.head("Progress", "A stage is reached by what the company has achieved, never by waiting.")], 16)
+	var page := Ui.col([Screens.head("Progress", "A stage is reached by what the company has achieved, never by waiting."), Exchange.tabs(app, "progress", Finale.TABS)], 16)
 	var list := []
 	for i in C.STAGES.size():
 		var s: Dictionary = C.STAGES[i]

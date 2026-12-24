@@ -224,7 +224,7 @@ static func sunlight(t: Node) -> void:
 	# every kind belongs to its time
 	for y in [2000.5, 2005.5, 2015.5, 2025.5, 2032.5]:
 		Era.year = y
-		t.ok(Build.ITEMS.keys().filter(func(k): return Build.ITEMS[k].has("roof") and Era.open(Build.ITEMS[k])).size() == 1, "one kind of panel is sold in %d" % y)
+		t.ok(Build.ITEMS.keys().filter(func(k): return Build.ITEMS[k].has("roof") and Build.ITEMS[k].has("kwp") and Era.open(Build.ITEMS[k])).size() == 1, "one kind of panel is sold in %d" % y)
 	Era.year = 2027.0
 
 ## The special agreements of data centres.

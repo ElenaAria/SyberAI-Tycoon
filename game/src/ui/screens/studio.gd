@@ -423,6 +423,7 @@ static func model(app: App, w: Dictionary, id: int) -> Control:
 	var dep := Hosting.of_model(w, id)
 	var acts := [Ui.button("Model registry", func(): app.go("registry"))]
 	if not m.retired:
+		acts.append(Ui.button("Talk to it", func(): app.go("talk", id)))
 		acts.append(Ui.button("New version", func(): design_for(app, w, id), "main"))
 		if dep.is_empty():
 			acts.append(Ui.button("Deploy", func(): Game.act(Hosting.deploy(w, id), "The model runs on our servers.")))

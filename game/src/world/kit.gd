@@ -22,7 +22,8 @@ static func item(kind: String, look: int) -> ArrayMesh:
 	var key := "%s %d" % [kind, look]
 	if not _meshes.has(key):
 		var m := Mold.new()
-		_model(m, kind, look)
+		if not Yard.model(m, kind):
+			_model(m, kind, look)
 		if Build.ITEMS[kind].get("wall", false) or kind in ["shelf", "kitchen"]: # in front of the wall, not inside it
 			for k in m.parts:
 				var v: PackedVector3Array = m.parts[k].v
@@ -572,8 +573,9 @@ static func _model(m: Mold, kind: String, look: int) -> void:
 
 const HAIR := 6
 
-static func person(hair: int, wide: bool) -> ArrayMesh:
-	var key := "person %d %s" % [hair, wide]
+## extra: 1 a beard, 2 glasses, 3 both.
+static func person(hair: int, wide: bool, extra := 0) -> ArrayMesh:
+	var key := "person %d %s %d" % [hair, wide, extra]
 	if _meshes.has(key):
 		return _meshes[key]
 	var m := Mold.new()
@@ -619,6 +621,13 @@ static func person(hair: int, wide: bool) -> ArrayMesh:
 		5: # side parting
 			m.ball(Vector3(0.012, 1.692, -0.012), Vector3(0.104, 0.09, 0.11), Color.WHITE, 14)
 			m.box(Vector3(0.03, 1.748, 0.05), Vector3(0.14, 0.045, 0.1), Color.WHITE, 0.022)
+	if extra & 1 and hair != 4:
+		m.ball(Vector3(0, 1.578, 0.05), Vector3(0.07, 0.055, 0.066), Color.WHITE, 10)
+	if extra & 2:
+		part.call(1.0, 4.0)
+		for x in [-1.0, 1.0]:
+			m.box(Vector3(x * 0.036, 1.652, 0.118), Vector3(0.05, 0.036, 0.008), Color("15181c"), 0.008)
+			m.rod(Vector3(x * 0.06, 1.655, 0.112), Vector3(x * 0.094, 1.655, 0.02), 0.004, Color("15181c"), 5)
 	# limbs
 	for d in [[-1.0, 2.0, 6.0], [1.0, 4.0, 8.0]]:
 		var x: float = d[0]
@@ -639,4 +648,97 @@ static func person(hair: int, wide: bool) -> ArrayMesh:
 		part.call(d[2] + 1.0, 4.0)
 		m.box(Vector3(x * 0.1, 0.042, 0.045), Vector3(0.088, 0.084, 0.25), Color("22252b"), 0.03)
 	_meshes[key] = m.mesh({"solid": Mats.person()})
+	return _meshes[key]
+
+## A robot at work. look: 0 on wheels, 1 on tracks, 2 on two legs.
+static func robot(kind: String, look: int) -> ArrayMesh:
+	var key := "robot %s %d" % [kind, look]
+	if _meshes.has(key):
+		return _meshes[key]
+	var m := Mold.new()
+	var small := kind == "helper"
+	var top := 0.62 if small else 1.12
+	m.look(0.35, 0.3)
+	match look:
+		0:
+			m.cylinder(Vector3(0, 0.03, 0), 0.2, 0.12, DARK, 16)
+			for x in [-0.17, 0.17]:
+				m.rod(Vector3(x - 0.03, 0.07, 0), Vector3(x + 0.03, 0.07, 0), 0.07, Color("15181c"), 12)
+		1:
+			for x in [-0.19, 0.19]:
+				m.box(Vector3(x, 0.08, 0), Vector3(0.1, 0.15, 0.46), Color("15181c"), 0.05)
+			m.box(Vector3(0, 0.14, 0), Vector3(0.3, 0.08, 0.34), STEEL, 0.02)
+		2:
+			for x in [-0.09, 0.09]:
+				m.box(Vector3(x, 0.03, 0.03), Vector3(0.1, 0.05, 0.2), Color("15181c"), 0.02)
+				m.rod(Vector3(x, 0.05, 0), Vector3(x, 0.3, 0.02), 0.035, STEEL, 10)
+				m.rod(Vector3(x, 0.28, 0.02), Vector3(x, 0.5 if not small else 0.36, 0), 0.05, WHITE, 10)
+	var low := 0.15 if look != 2 else (0.34 if small else 0.48)
+	m.look(0.28, 0.05)
+	m.turn(Vector3(0, low, 0), [Vector2(0.0, 0.0), Vector2(0.15, 0.0), Vector2(0.19, 0.05), Vector2(0.18, (top - low) * 0.7), Vector2(0.12, top - low - 0.03), Vector2(0.0, top - low)], WHITE, 18)
+	m.look(0.4, 0.0, 1.2)
+	m.box(Vector3(0, low + (top - low) * 0.55, 0.178), Vector3(0.14, 0.05, 0.02), ORANGE, 0.006)
+	# head with a dark face and two lights
+	m.look(0.28, 0.05)
+	var h := top + 0.12
+	m.cylinder(Vector3(0, top - 0.02, 0), 0.04, 0.05, DARK, 10)
+	m.box(Vector3(0, h, 0), Vector3(0.25, 0.19, 0.2), WHITE, 0.07)
+	m.look(0.12, 0.2)
+	m.box(Vector3(0, h, 0.088), Vector3(0.2, 0.11, 0.04), Color("0c1118"), 0.03)
+	m.look(0.4, 0.0, 3.0)
+	for x in [-0.045, 0.045]:
+		m.ball(Vector3(x, h, 0.108), Vector3(0.016, 0.022, 0.008), Color("7fe3ff"), 8)
+	m.look(0.4, 0.2)
+	m.rod(Vector3(0.07, h + 0.08, -0.03), Vector3(0.07, h + 0.19, -0.03), 0.006, DARK, 6)
+	match kind:
+		"mender": # two arms, one with a tool
+			for x in [-1.0, 1.0]:
+				m.look(0.35, 0.4)
+				m.ball(Vector3(x * 0.2, top - 0.16, 0), Vector3.ONE * 0.05, DARK, 10)
+				m.rod(Vector3(x * 0.2, top - 0.16, 0), Vector3(x * 0.27, top - 0.36, 0.1), 0.03, STEEL, 8)
+				m.rod(Vector3(x * 0.27, top - 0.36, 0.1), Vector3(x * 0.2, top - 0.3, 0.33), 0.026, WHITE, 8)
+			m.look(0.4, 0.0, 1.5)
+			m.rod(Vector3(0.2, top - 0.3, 0.33), Vector3(0.2, top - 0.29, 0.42), 0.012, ORANGE, 8)
+		"helper": # a tray with a cup
+			m.look(0.35, 0.4)
+			for x in [-1.0, 1.0]:
+				m.rod(Vector3(x * 0.17, top - 0.12, 0.02), Vector3(x * 0.13, top - 0.14, 0.26), 0.02, STEEL, 8)
+			m.look(0.5)
+			m.box(Vector3(0, top - 0.12, 0.3), Vector3(0.32, 0.015, 0.18), WOOD, 0.006)
+			_mug(m, Vector3(0.05, top - 0.11, 0.3), WHITE)
+			_mug(m, Vector3(-0.07, top - 0.11, 0.31), TEAL)
+	_meshes[key] = m.mesh(Mats.all())
+	return _meshes[key]
+
+const FURS := [["d98b45", "f1d9b8"], ["2b2b2e", "2b2b2e"], ["8d8f94", "e4e4e4"], ["f0ece4", "f0ece4"], ["6b5240", "c9a985"]]
+
+## The office cat, in one of five coats.
+static func cat(look: int) -> ArrayMesh:
+	var key := "cat %d" % look
+	if _meshes.has(key):
+		return _meshes[key]
+	var m := Mold.new()
+	var fur := Color(FURS[look % 5][0])
+	var light := Color(FURS[look % 5][1])
+	m.look(0.95)
+	m.ball(Vector3(0, 0.2, -0.02), Vector3(0.075, 0.08, 0.17), fur, 14)
+	m.ball(Vector3(0, 0.18, 0.09), Vector3(0.06, 0.066, 0.07), light, 12)
+	m.ball(Vector3(0, 0.29, 0.17), Vector3(0.062, 0.056, 0.058), fur, 14)
+	m.ball(Vector3(0, 0.272, 0.215), Vector3(0.03, 0.022, 0.022), light, 10)
+	m.ball(Vector3(0, 0.28, 0.238), Vector3(0.007, 0.006, 0.005), Color("d98a86"), 6)
+	for x in [-1.0, 1.0]:
+		m.rod(Vector3(x * 0.035, 0.325, 0.16), Vector3(x * 0.043, 0.375, 0.155), 0.022, fur, 6, 0.002)
+		for z in [-0.12, 0.09]:
+			m.rod(Vector3(x * 0.043, 0.015, z + 0.012), Vector3(x * 0.045, 0.17, z), 0.018, fur, 8, 0.028)
+			m.ball(Vector3(x * 0.043, 0.016, z + 0.02), Vector3(0.02, 0.016, 0.028), light, 8)
+	m.look(0.3, 0.0, 0.8)
+	for x in [-1.0, 1.0]:
+		m.ball(Vector3(x * 0.026, 0.298, 0.218), Vector3(0.010, 0.012, 0.006), Color("a9d05a"), 8)
+	m.look(0.95)
+	var a := Vector3(0, 0.23, -0.17)
+	for q in [Vector3(0, 0.3, -0.25), Vector3(0.02, 0.4, -0.27), Vector3(0.05, 0.48, -0.24)]:
+		m.rod(a, q, 0.02, fur, 8, 0.018)
+		a = q
+	m.ball(a, Vector3.ONE * 0.02, light, 8)
+	_meshes[key] = m.mesh(Mats.all())
 	return _meshes[key]

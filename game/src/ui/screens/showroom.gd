@@ -130,7 +130,7 @@ static func crisis(app: App, w: Dictionary) -> void:
 	var o: Dictionary = Crisis.of(w).open
 	if o.is_empty():
 		return
-	var d: Dictionary = Crisis.LIST[o.id]
+	var d: Dictionary = Crisis.info(o.id)
 	app.dialog(d.name, func(a: App, b: VBoxContainer):
 		if Crisis.of(w).open.is_empty():
 			b.add_child(Ui.soft("That is already decided."))
@@ -153,6 +153,6 @@ static func crisis(app: App, w: Dictionary) -> void:
 static func decisions(w: Dictionary) -> Array:
 	var out := []
 	for h in Crisis.of(w).log:
-		var x: Dictionary = Crisis.LIST[h.id]
+		var x: Dictionary = Crisis.info(h.id)
 		out.append(Ui.col([Ui.row([Ui.grow(Ui.text("{what}: {choice}", {"what": "=" + x.name, "choice": "=" + x.options[int(h.choice)].name}, 14)), Ui.text(T.day(int(h.day)), {}, 13, Ui.FAINT)]), Ui.soft(h.end, h.vars, 13) if h.end != "" else Ui.gap(0)], 0))
 	return out

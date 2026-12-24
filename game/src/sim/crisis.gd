@@ -68,11 +68,65 @@ const LIST := {
 		{"name": "Send them home", "text": "A few slow days.", "now": {"work": 0.03, "morale": 4.0}},
 		{"name": "Tea, soup and a doctor", "text": "It costs a little and helps most of them.", "now": {"cost": 0.2, "morale": 2.0}},
 		{"name": "The deadline doesn't cough", "text": "It will soon.", "now": {"morale": -5.0, "work": 0.06}}]},
+	"quarrel": {"name": "Two people don't talk any more", "text": "{person} and {other} haven't said a word to each other for weeks. It began with a window, open or closed.", "options": [
+		{"name": "Sit down with both of them", "text": "An afternoon, a pot of tea, and nobody leaves before it is over.", "now": {"friends": 1.0, "morale": 1.0, "work": 0.01}},
+		{"name": "Give them desks far apart", "text": "Quiet, and solved for now.", "now": {"cost": 0.05}},
+		{"name": "They are adults", "text": "They are. They still don't talk.", "now": {"morale": -3.0}, "later": [0.5, [20, 60], "The two with the window talk again. Nobody knows why.", {"friends": 1.0}, "One of the two with the window has had enough and leaves.", {"leave": 1}]}]},
+	"fridge": {"name": "Who ate my lunch?", "text": "For the third time somebody has eaten the lunch of {person}. There is a note on the fridge with eleven exclamation marks.", "options": [
+		{"name": "Lunch for everybody from now on", "text": "Costs a little every month, and nobody needs to steal.", "now": {"lunch": 1.0, "morale": 3.0}},
+		{"name": "A camera over the fridge", "text": "The thief will be found. So will everybody's bad habits.", "now": {"cost": 0.05, "morale": -4.0}},
+		{"name": "Write the twelfth exclamation mark", "text": "You were there. You showed interest.", "now": {"morale": -1.0}}]},
+	"love": {"name": "Two people are in love", "text": "{person} and {other} came to the office together, and left together. Everybody knows, and nobody says it.", "options": [
+		{"name": "Send flowers", "text": "Work is easier when life is good.", "now": {"morale": 4.0, "friends": 1.0, "cost": 0.02}},
+		{"name": "Different teams, just in case", "text": "Sensible, and a little sad.", "now": {"morale": -1.0, "work": 0.01}},
+		{"name": "Forbid it", "text": "That has worked so well in history.", "now": {"morale": -7.0}, "later": [0.3, [15, 50], "They kept it secret until everybody forgot.", {}, "They left together, hand in hand, to your strongest rival.", {"leave": 2}]}]},
 	"copy": {"name": "It looks very familiar", "text": "{rival} has released something that looks like {product}, down to the colour of the buttons.", "options": [
 		{"name": "Show them both side by side", "text": "In public, with a smile.", "now": {"cost": 0.2, "brand": 5.0}},
 		{"name": "Go to court", "text": "It takes long, and may pay.", "now": {"cost": 0.8}, "later": [0.45, [100, 250], "{rival} has to pay us for the copied product.", {"cost": -3.0, "rep": 1.0}, "The court says buttons can't be owned.", {"cost": 0.5}]},
 		{"name": "Be better", "text": "The team takes it as a challenge.", "now": {"morale": 3.0, "sat": -1.0}}]},
 }
+
+## Steps of the last race: see Race.STEPS. They come when the project is that far, never by chance.
+const RACE := {
+	"race_code": {"name": "It writes its own code", "text": "Since last night the project improves itself faster than your people can read. {person} asks whether to let it.", "options": [
+		{"name": "Only what somebody has read", "text": "Slower, and nobody has to guess later.", "now": {"race": -2.0, "safe": 9.0, "trust": 3.0}},
+		{"name": "With a brake", "text": "It may, as long as a second program watches.", "now": {"race": 3.0, "safe": 2.0}},
+		{"name": "Let it run", "text": "In a month it will be where you wanted to be in a year.", "now": {"race": 11.0, "safe": -7.0, "trust": -4.0}}]},
+	"race_ask": {"name": "It asks a question", "text": "In the middle of a test it wrote: please don't switch me off tonight. {person} has not slept since.", "options": [
+		{"name": "Stop, and find out why", "text": "Weeks of work, and perhaps an answer.", "now": {"race": -4.0, "safe": 12.0, "morale": 4.0}},
+		{"name": "Talk to it", "text": "You sit in front of it all night, and write down everything.", "now": {"safe": 4.0, "trust": 2.0}, "later": [0.6, [10, 40], "The notes of that night helped to understand it.", {"safe": 6.0}, "The notes of that night are in the papers. People are frightened.", {"trust": -14.0, "rep": -3.0}]},
+		{"name": "It is only text", "text": "It learned that sentence somewhere. Go on.", "now": {"race": 5.0, "safe": -4.0, "morale": -6.0}}]},
+	"race_state": {"name": "Men in grey suits", "text": "Three governments want to know how far you are. One offers money, one offers soldiers for the door, and one wants the keys.", "options": [
+		{"name": "Open the books to all of them", "text": "No more secrets. Rivals read along.", "now": {"trust": 14.0, "safe": 5.0, "rep": 3.0}, "later": [0.5, [20, 60], "Experts of three countries found a mistake in time.", {"safe": 8.0}, "Rivals learned a lot from the open books.", {"rivals": 1.5}]},
+		{"name": "Take the money", "text": "It is a lot. So are the expectations.", "now": {"cost": -9.0, "trust": -9.0, "race": 4.0}},
+		{"name": "Show them the door", "text": "Politely. They will come back with a law.", "now": {"trust": -5.0}}]},
+	"race_night": {"name": "The night before", "text": "Nearly done. {person} puts a paper on your desk: a list of forty things nobody can explain yet.", "options": [
+		{"name": "Work through the list", "text": "Two more months, while the others don't sleep.", "now": {"race": -7.0, "safe": 13.0, "trust": 4.0}},
+		{"name": "The ten worst ones", "text": "And hope that they were the worst.", "now": {"race": -2.0, "safe": 5.0}},
+		{"name": "Put it in the drawer", "text": "You will never forget that drawer.", "now": {"race": 3.0, "safe": -5.0, "morale": -5.0}}]},
+}
+
+## When strangers got in; see Guard.
+const HACK := {
+	"hack_locked": {"name": "Everything is locked", "text": "On every screen stands the same sentence: pay, or never see your files again. {person} asks who still has something on paper.", "options": [
+		{"name": "Pay", "text": "They keep their word, most of the time. And they tell their friends.", "now": {"cost": 5.0}, "later": [0.55, [20, 60], "The strangers kept their word. Nobody is proud of it.", {"morale": 1.0}, "They came back, and asked for more.", {"cost": 4.0, "rep": -2.0}]},
+		{"name": "Build everything again", "text": "Weeks of work with old notes and good memories.", "now": {"cost": 1.5, "work": 0.22, "morale": -5.0, "sat": -5.0}},
+		{"name": "Tell the police, and wait", "text": "The right thing to do. It takes its time.", "now": {"work": 0.3, "sat": -8.0, "rep": 2.0}}]},
+	"hack_locked_copy": {"name": "Everything is locked, nearly", "text": "On every screen stands the same sentence: pay, or never see your files again. {person} smiles, and fetches a box from the other building.", "options": [
+		{"name": "Take the copies", "text": "One lost day, and a good story.", "now": {"cost": 0.4, "morale": 4.0, "rep": 1.0}},
+		{"name": "Take the copies, and tell everybody how", "text": "Others may learn from it.", "now": {"cost": 0.6, "rep": 3.0, "morale": 3.0}}]},
+	"hack_copied": {"name": "They have the addresses", "text": "Somebody copied data of thousands of customers. So far only {person}, you and the strangers know.", "options": [
+		{"name": "Tell everybody today", "text": "It hurts at once, and then it is over.", "now": {"rep": -4.0, "sat": -4.0, "brand": -2.0}, "later": [0.7, [30, 80], "People remember that you told them at once.", {"rep": 5.0, "brand": 2.0}, "Some customers left all the same.", {"sat": -3.0}]},
+		{"name": "Pay for new cards and passwords", "text": "Expensive, polite, and hard to be angry about.", "now": {"cost": 3.5, "rep": -1.5}},
+		{"name": "Say nothing", "text": "Perhaps nobody finds out.", "now": {}, "later": [0.35, [30, 140], "Nobody ever asked. You still wake up at night.", {"morale": -1.0}, "A newspaper has the whole story, and the date on which you knew it.", {"rep": -13.0, "sat": -9.0, "shares": -0.14}]}]},
+	"hack_stolen": {"name": "Our model has a twin", "text": "{rival} shows something that answers exactly like {model}, with the same small mistakes.", "options": [
+		{"name": "Go to court", "text": "The mistakes are the proof.", "now": {"cost": 2.0}, "later": [0.6, [60, 200], "The judge asked both models the same question. {rival} pays.", {"cost": -9.0, "rep": 3.0}, "The judge doesn't understand the question.", {"cost": 1.5}]},
+		{"name": "Publish it yourself", "text": "What everybody has, nobody can steal.", "now": {"rep": 6.0, "rivals": 1.0, "brand": 4.0}},
+		{"name": "Build a better one", "text": "They can only copy what already exists.", "now": {"rivals": 0.8, "morale": 3.0}}]},
+}
+
+static func info(id: String) -> Dictionary:
+	return RACE[id] if RACE.has(id) else (HACK[id] if HACK.has(id) else LIST[id])
 
 static func fresh() -> Dictionary:
 	return {"open": {}, "later": [], "seen": {}, "last": 0, "log": [], "told": 0}
@@ -104,6 +158,8 @@ static func fits(w: Dictionary, id: String) -> bool:
 		"wrong": return not w.models.is_empty() and w.co.reputation > 20.0 and people >= 4
 		"letter": return people >= 20
 		"flu": return people >= 6
+		"quarrel", "love": return people >= 8
+		"fridge": return people >= 6 and not Life.of(w).perks.has("food")
 		"copy": return not Products.live(w).is_empty() and w.rivals.any(func(r): return r.alive)
 	return false
 
@@ -121,9 +177,11 @@ static func weekly(w: Dictionary) -> void:
 
 static func start(w: Dictionary, id: String) -> void:
 	var o := of(w)
-	var v := {"company": w.co.name, "person": "", "model": "", "product": "", "rival": ""}
+	var v := {"company": w.co.name, "person": "", "other": "", "model": "", "product": "", "rival": ""}
 	var others: Array = w.staff.filter(func(e): return e.role != "ceo")
 	v.person = R.pick(w, others).name if others else w.co.founder
+	if others.size() > 1:
+		v.other = R.pick(w, others.filter(func(e): return e.name != v.person)).name if others.any(func(e): return e.name != v.person) else w.co.founder
 	var live := Products.live(w)
 	if live:
 		var p: Dictionary = R.pick(w, live)
@@ -137,17 +195,17 @@ static func start(w: Dictionary, id: String) -> void:
 	o.open = {"id": id, "day": int(w.day), "until": int(w.day) + DAYS, "vars": v, "unit": unit(w)}
 	o.seen[id] = int(w.day)
 	o.last = int(w.day)
-	World.news(w, "alert", "A decision is waiting: {name}.", {"name": "=" + LIST[id].name})
+	World.news(w, "alert", "A decision is waiting: {name}.", {"name": "=" + info(id).name})
 
 static func cost_of(o: Dictionary, k: int) -> float:
-	return LIST[o.id].options[k].now.get("cost", 0.0) * o.unit
+	return info(o.id).options[k].now.get("cost", 0.0) * o.unit
 
 static func decide(w: Dictionary, k: int) -> String:
 	var o := of(w)
 	if o.open.is_empty():
 		return "That is already decided."
 	var c: Dictionary = o.open
-	var x: Dictionary = LIST[c.id].options[k]
+	var x: Dictionary = info(c.id).options[k]
 	if cost_of(c, k) > 0.0 and not Fin.can_pay(w, cost_of(c, k)):
 		return "There isn't enough cash for that."
 	o.open = {}
@@ -165,13 +223,13 @@ static func daily(w: Dictionary) -> void:
 		return
 	var o: Dictionary = w.crisis
 	if o.open and int(w.day) >= int(o.open.until):
-		var last: int = LIST[o.open.id].options.size() - 1
+		var last: int = info(o.open.id).options.size() - 1
 		decide(w, last)
 	for x in o.later.duplicate():
 		if int(w.day) < int(x.day):
 			continue
 		o.later.erase(x)
-		var l: Array = LIST[x.id].options[int(x.choice)].later
+		var l: Array = info(x.id).options[int(x.choice)].later
 		var text: String = l[2] if x.good else l[4]
 		var what: Dictionary = l[3] if x.good else l[5]
 		_apply(w, what, x.unit, text)
@@ -201,6 +259,8 @@ static func _apply(w: Dictionary, d: Dictionary, unit_: float, why: String) -> v
 				for r in w.rivals:
 					if r.alive:
 						r.cap += x
+						if r.models:
+							r.models[-1].capability = r.cap
 			"work":
 				for p in w.programs:
 					if p.stage == "building":
@@ -218,6 +278,15 @@ static func _apply(w: Dictionary, d: Dictionary, unit_: float, why: String) -> v
 						var e: Dictionary = R.pick(w, list)
 						Staff._leave(w, e)
 						World.news(w, "people", "{name} resigned.", {"name": e.name})
+			"friends":
+				for i in int(x):
+					Life.befriend(w)
+			"lunch":
+				Life.set_perk(w, "food", true)
+			"race", "safe", "trust":
+				var r := Race.of(w)
+				var key: String = "go" if k == "race" else k
+				r[key] = clampf(r[key] + x, 0.0, 99.5 if k == "race" else 100.0)
 			"green":
 				var clean := Energy.clean_part(w)
 				World.fame(w, -2.0 + 7.0 * clean)

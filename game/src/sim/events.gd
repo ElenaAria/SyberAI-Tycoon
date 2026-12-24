@@ -5,6 +5,10 @@ extends RefCounted
 ## lasts; some ask the player to decide.
 
 const LIST := {
+	"solar_storm": {"year": 2036.0, "name": "Solar storm", "text": "The sun throws particles at everything that flies. Satellites are switched off, and computing gets scarce for a while.", "days": [4, 14], "mods": {"compute": 1.3}, "p": 0.6},
+	"space_rush": {"year": 2040.0, "name": "Rush to the sky", "text": "Three stations were ordered in one week. Everybody who builds something up there needs software.", "days": [90, 200], "mods": {"demand": 1.18, "invest": 1.15}, "p": 0.7},
+	"free_power": {"year": 2042.0, "name": "Electricity for nearly nothing", "text": "The first large fusion stations run at the same time, and nobody knows where to put all the energy.", "days": [90, 260], "mods": {"energy": 0.45}, "p": 0.6},
+	"off_day": {"year": 2038.0, "name": "A summer without machines", "text": "Millions of people switch their assistants off for a season and write letters. Some even arrive.", "days": [40, 90], "mods": {"demand": 0.84}, "p": 0.5},
 	"gpu_shortage": {"name": "Graphics card shortage", "text": "Chip factories can't keep up. Hardware and cloud computing cost more.", "days": [60, 140], "mods": {"gpu": 1.6, "compute": 1.3}, "p": 1.0},
 	"energy_crisis": {"name": "Energy crisis", "text": "Gas and electricity are scarce. Whoever has no fixed price or no panels pays dearly.", "days": [90, 220], "mods": {"energy": 1.75}, "p": 0.6},
 	"cheap_compute": {"name": "Computing glut", "text": "New data centres opened. Computing is cheap for a while.", "days": [60, 120], "mods": {"gpu": 0.8, "compute": 0.75}, "p": 0.8},
@@ -41,7 +45,7 @@ static func weekly(w: Dictionary) -> void:
 	if w.events.filter(func(e): return LIST.has(e.kind)).size() < 3 and R.chance(w, 0.075 * w.cfg.events):
 		var pool := []
 		for k in LIST:
-			if not w.events.any(func(e): return e.kind == k) and int(w.day) - int(w.event_days.get(k, -900)) > 300:
+			if Era.open(LIST[k]) and not w.events.any(func(e): return e.kind == k) and int(w.day) - int(w.event_days.get(k, -900)) > 300:
 				for i in int(LIST[k].p * 10.0):
 					pool.append(k)
 		if pool:

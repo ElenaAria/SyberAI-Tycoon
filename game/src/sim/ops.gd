@@ -95,6 +95,8 @@ static func weekly(w: Dictionary) -> void:
 		if not busy:
 			continue
 		var wear: float = (0.32 + 0.5 * hot) * Infra.care(w).fail * (Energy.CLIMATE[Energy.clime(Centre.find(w, p))].get("wear", 1.0) if p != 0 else 1.0)
+		if p != 0:
+			wear *= 1.0 - minf(0.3, 0.05 * Robots.at(w, p))
 		var sum := 0.0
 		var list := []
 		for i in c.items:
@@ -239,6 +241,7 @@ static func daily(w: Dictionary) -> void:
 	if o.jobs.is_empty():
 		return
 	var free := crew(w).filter(func(e): return e.learning.is_empty() and not o.jobs.any(func(j): return int(j.who) == int(e.id)))
+	var bots := {} # what the robots of each building can still do today
 	for j in o.jobs.duplicate():
 		if item(w, j).is_empty(): # it was sold, or the building is another one
 			o.jobs.erase(j)
@@ -250,10 +253,21 @@ static func daily(w: Dictionary) -> void:
 		elif o.auto and free: # whoever is free takes the oldest job, less quickly than somebody who was sent
 			free.sort_custom(func(a, b): return speed(w, a, int(j.place)) > speed(w, b, int(j.place)))
 			pace = speed(w, free.pop_front(), int(j.place)) * 0.7
+		elif Robots.at(w, int(j.place)) > 0:
+			pass
 		elif crew(w).is_empty() or Infra.care(w).hands > 0.0: # the maker's people, or a firm from the telephone book
 			pace = 0.35 + 0.05 * Infra.care(w).hands
 			if Infra.care(w).hands <= 0.0:
 				Fin.post(w, "power", -350.0 * w.cfg.costs)
+		var here := int(j.place)
+		if here != 0 and Robots.at(w, here) > 0:
+			if not bots.has(here):
+				bots[here] = Robots.pace(w, here)
+			var help: float = minf(bots[here], maxf(0.0, j.left - pace))
+			bots[here] -= help
+			pace += help
+		if w.get("life", {}).get("night", false):
+			pace *= 1.35
 		j.left -= pace
 		if j.left <= 0.0:
 			_mended(w, j)

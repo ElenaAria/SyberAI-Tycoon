@@ -4,7 +4,7 @@ extends RefCounted
 ## profit and loss, cash flow and balance sheet always agree:
 ##   cash + equipment = loans + paid-in capital + retained earnings
 
-const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "cloud_sales": "Racks and computing let to tenants", "chip_sales": "Chips sold", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
+const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "cloud_sales": "Racks and computing let to tenants", "chip_sales": "Chips sold", "robot_sales": "Robots sold", "licence_sales": "Licences for our inventions", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
 const COSTS := {
 	"payroll": "Payroll", "hiring": "Recruitment", "training": "Staff training", "rent": "Rent",
 	"cloud": "Cloud computing", "power": "Power and hardware upkeep", "hosting": "Hosting and API operations", "research": "Research", "models": "Model development", "data": "Data acquisition",
@@ -119,7 +119,7 @@ static func loan_limit(w: Dictionary) -> float:
 	return maxf(0.0, w.co.valuation * 0.12 + Products.mrr(w) * 5.0 - debt(w))
 
 static func loan_rate(w: Dictionary) -> float:
-	return clampf(0.13 - 0.04 * Staff.eff(w, "finance") - w.co.reputation * 0.0003, 0.05, 0.14) * World.mod(w, "interest")
+	return clampf(0.13 - 0.04 * Staff.eff(w, "finance") - w.co.reputation * 0.0003 - (Founder.fx(w, "loan") if w.has("staff") else 0.0), 0.04, 0.14) * World.mod(w, "interest")
 
 static func borrow(w: Dictionary, amount: float, months: int) -> String:
 	if amount < 10000.0:
@@ -193,7 +193,7 @@ static func forecast(w: Dictionary, months := 6) -> Array:
 	for i in months:
 		income *= 1.0 + g * pow(0.92, i)
 		var profit: float = income - rate.cost
-		cash += profit - maxf(0.0, profit) * TAX_RATE
+		cash += profit - maxf(0.0, profit) * Nation.tax_rate(w)
 		out.append({"income": income, "cost": rate.cost, "cash": cash})
 	return out
 
@@ -286,7 +286,7 @@ static func close_month(w: Dictionary) -> Dictionary:
 	if profit > 0.0:
 		var taxable: float = maxf(0.0, profit - fin.tax_loss)
 		fin.tax_loss = maxf(0.0, fin.tax_loss - profit)
-		tax = taxable * TAX_RATE
+		tax = taxable * Nation.tax_rate(w)
 		post(w, "tax", -tax)
 	else:
 		fin.tax_loss -= profit

@@ -5,11 +5,11 @@ extends Control
 
 const NAV := [
 	["Company", [["campus", "Building"], ["home", "Dashboard"], ["progress", "Progress"], ["news", "News"]]],
-	["People", [["depts", "Departments"], ["people", "Employees"], ["tasks", "Task board"], ["hiring", "Hiring"]]],
+	["People", [["founder", "You"], ["depts", "Departments"], ["people", "Employees"], ["tasks", "Task board"], ["life", "Life in the office"], ["hiring", "Hiring"], ["former", "Former colleagues"]]],
 	["Data centres", [["hardware", "Hardware"], ["energy", "Energy"], ["ops", "Operations"], ["cloud", "Cloud business"], ["net", "World network"], ["chips", "Chip laboratory"]]],
-	["AI development", [["research", "Research lab"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"]]],
-	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["promo", "Marketing"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["world", "World events"]]],
-	["Money and control", [["finance", "Finance"], ["investors", "Investors"], ["infra", "Offices and regions"], ["autonomy", "Autonomy"]]],
+	["AI development", [["research", "Research lab"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"], ["arena", "The arena"]]],
+	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["promo", "Marketing"], ["social", "What people say"], ["robots", "Robots"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["state", "State and laws"], ["world", "World events"]]],
+	["Money and control", [["finance", "Finance"], ["investors", "Investors"], ["infra", "Offices and regions"], ["guard", "Hackers and spies"], ["autonomy", "Autonomy"]]],
 ]
 const FROM_NEWS := {"alert": "home", "award": "progress", "company": "progress", "models": "models", "products": "products", "finance": "finance", "rivals": "rivals", "people": "people", "research": "research", "contracts": "contracts", "world": "world", "data": "data", "infra": "hardware", "hosting": "hosting"}
 
@@ -22,12 +22,15 @@ var ui_state := {} # what forms and filters remember between redraws
 var _drafts := {} # forms somebody began and hasn't sent yet: what is in them now, and what they began with
 var _nav := {}
 var _nav_box: Control
+var menu: Menu
+var _page: Control # menu, figures and pages: everything but the world
 var _top: Control
 var _top_parts := {}
 var _scroll: ScrollContainer
 var _stage: Control # what lies over the 3D world
 var _holder: MarginContainer
 var _overlay: Control
+var photo: Photo
 var _dialog_build := Callable()
 var _dialog_body: VBoxContainer
 var _resume := 0
@@ -145,6 +148,7 @@ func _clear() -> void:
 			remove_child(c)
 			c.queue_free()
 	guide = null
+	menu = null
 	_top = null
 	_scroll = null
 	_nav = {}
@@ -184,7 +188,9 @@ func _show_game() -> void:
 	_drafts = {}
 	world.forget()
 	world.demo = false
+	photo = null
 	var page := HBoxContainer.new()
+	_page = page
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_theme_constant_override("separation", 0)
 	_nav_box = PanelContainer.new()
@@ -220,92 +226,16 @@ func _show_game() -> void:
 	side.add_child(_stage)
 	page.add_child(side)
 	add_child(_full(page))
-	_build_nav()
+	menu = Menu.new(self)
+	_nav_box.add_child(menu)
 	_build_top()
 	add_child(_full(guide.mark))
 	add_child(guide)
 	_toast_layer()
 	go("campus")
 
-func _build_nav() -> void:
-	var list := Ui.col([], 0)
-	for group in NAV:
-		list.add_child(Ui.gap(5))
-		var inside := Ui.col([], 0)
-		var fold := _nav_fold(group[0], inside)
-		list.add_child(fold)
-		list.add_child(inside)
-		for it in group[1]:
-			var b := Button.new()
-			b.text = T.t(it[1])
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.pressed.connect(go.bind(it[0]))
-			b.draw.connect(func():
-				Icons.draw(b, it[0], Vector2(10, (b.size.y - 17.0) / 2.0), 17.0, Ui.ACCENT if _on(it[0]) else Ui.SOFT, 1.5)
-				if _on(it[0]):
-					b.draw_rect(Rect2(b.size.x - 2.5, 3, 2.5, b.size.y - 6), Ui.ACCENT))
-			b.add_theme_font_size_override("font_size", 14)
-			b.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, 6, Ui.ACCENT, Vector2(10, 3), 1))
-			inside.add_child(b)
-			_nav[it[0]] = b
-	list.add_child(Ui.gap(10))
-	var foot := Ui.row([_nav_link("Save", func(): Game.act(Game.save(), "The game is saved.")), _nav_link("Settings", open_settings), _nav_link("Leave", _leave)], 2)
-	list.add_child(foot)
-	var s := ScrollContainer.new()
-	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s.add_child(list)
-	_nav_box.add_child(s)
-
-## The title of a group in the menu: a click folds it up, and the game remembers that.
-func _nav_fold(name: String, inside: Control) -> Button:
-	var b := Button.new()
-	b.text = T.t(name)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override("font_size", 12)
-	for k in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(k, Ui.box(Color.TRANSPARENT, 5, Color.TRANSPARENT, Vector2(0, 1)))
-	b.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, 5, Ui.ACCENT, Vector2(0, 1), 1))
-	for k in [["font_color", Ui.FAINT], ["font_hover_color", Ui.INK], ["font_pressed_color", Ui.INK], ["font_focus_color", Ui.FAINT]]:
-		b.add_theme_color_override(k[0], k[1])
-	inside.visible = not name in Game.settings.folded
-	b.draw.connect(func():
-		var at := Vector2(b.size.x - 12.0, b.size.y / 2.0)
-		var way := PackedVector2Array([at + Vector2(-4, -2), at + Vector2(0, 2), at + Vector2(4, -2)]) if inside.visible else PackedVector2Array([at + Vector2(-2, -4), at + Vector2(2, 0), at + Vector2(-2, 4)])
-		b.draw_polyline(way, Ui.FAINT, 1.5, true))
-	b.pressed.connect(func():
-		inside.visible = not inside.visible
-		if inside.visible:
-			Game.settings.folded.erase(name)
-		elif not name in Game.settings.folded:
-			Game.settings.folded.append(name)
-		Game.save_settings()
-		b.queue_redraw())
-	return b
-
-func _nav_link(name: String, action: Callable) -> Button:
-	var b := Ui.button(name, action)
-	b.add_theme_font_size_override("font_size", 13)
-	for k in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(k, Ui.box(Color.TRANSPARENT if k == "normal" else Ui.RAISED, 5, Color.TRANSPARENT, Vector2(6, 4)))
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(k, Ui.SOFT)
-	return b
-
 func _on(k: String) -> bool:
-	return k == screen or k == {"stock": "investors", "startups": "rivals", "person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry"}.get(screen, "")
-
-func _mark_nav() -> void:
-	for k in _nav:
-		var on := _on(k)
-		var b: Button = _nav[k]
-		for x in ["normal", "hover", "pressed"]:
-			var s := Ui.box(Color("2a1c12") if on else (Color.TRANSPARENT if x == "normal" else Ui.RAISED), 6, Color.TRANSPARENT, Vector2(10, 3))
-			s.content_margin_left = 36
-			b.add_theme_stylebox_override(x, s)
-		for c in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-			b.add_theme_color_override(c, Ui.LINK if on else Color("c3cedb"))
-		b.queue_redraw()
+	return k == screen or k == {"race": "progress", "story": "progress", "stock": "investors", "startups": "rivals", "pacts": "rivals", "person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry", "talk": "registry"}.get(screen, "")
 
 func _build_top() -> void:
 	var w := Game.w
@@ -358,13 +288,15 @@ func _update_top() -> void:
 	var w := Game.w
 	if _top == null or w.is_empty():
 		return
+	if menu != null:
+		menu.refresh()
 	var net: float = Fin.run_rate(w).net
 	var run := Fin.runway(w)
 	_top_parts.cash.text = T.money(w.fin.cash)
 	_top_parts.cash.add_theme_color_override("font_color", Ui.INK if w.fin.cash >= 0.0 else Ui.BAD)
 	_top_parts.net.text = ("+" if net > 0.0 else "") + T.money(net)
 	_top_parts.net.add_theme_color_override("font_color", Ui.GOOD if net >= 0.0 else Ui.BAD)
-	_top_parts.runway.text = T.t("Profitable") if run > 900.0 else T.t("{n} months", {"n": T.dec(run)})
+	_top_parts.runway.text = T.t("Profitable") if net >= 0.0 else T.t("Over 20 years") if run > 240.0 else T.t("{n} months", {"n": T.dec(run)})
 	_top_parts.mrr.text = T.money(Products.mrr(w))
 	_top_parts.mrr.get_parent().visible = size.x >= 1240.0 # the smallest windows keep the company name instead
 	_top_parts.stage.text = T.t(C.STAGES[int(w.co.stage)].name)
@@ -382,7 +314,7 @@ func go(to: String, with: Variant = null) -> void:
 	_take_typed()
 	screen = to
 	arg = with
-	_mark_nav()
+	menu.refresh()
 	_scroll.visible = to != "campus"
 	_stage.visible = to == "campus"
 	world.set_active(to == "campus")
@@ -496,7 +428,7 @@ func _process(delta: float) -> void:
 			_update_top()
 	elif Game.speed > 0 and _overlay == null and _since > 1.0 and not _busy():
 		redraw()
-	if _overlay == null and not world.builder.on and Game.w.co.over == "" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _busy():
+	if _overlay == null and photo == null and not world.builder.on and Game.w.co.over == "" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _busy():
 		_surprise()
 	if Game.w.co.over != "" and not _over_shown:
 		_over_shown = true
@@ -511,6 +443,7 @@ func _process(delta: float) -> void:
 						_over_shown = false
 						app.close_dialog()
 						Game.save(), "main"))
+			b.add_child(Ui.button("The story of this company", func(): app.close_dialog(); app.go("story")))
 			b.add_child(Ui.row([Ui.button("Back to the title screen", app._leave, "main" if sum <= 0.0 else ""), Ui.button("Look at the figures", app.close_dialog)])))
 
 ## Things that can't wait for a page to be opened: a difficult decision, or how the evening on the stage went.
@@ -522,12 +455,28 @@ func _surprise() -> void:
 	if not c.open.is_empty() and int(c.told) != int(c.open.day):
 		c.told = int(c.open.day)
 		Showroom.crisis(self, Game.w)
+	elif Game.w.get("race", {}).get("told", "") != "":
+		var what: String = Game.w.race.told
+		Game.w.race.told = ""
+		match what:
+			"ready": Finale.decide(self, Game.w)
+			"end": Finale.ending(self, Game.w)
+			"open": dialog("The last race", func(a: App, b: VBoxContainer):
+				b.add_child(Ui.para("Several laboratories say it aloud now: within years they want to build a mind that is better than people at everything.", {}, 16))
+				b.add_child(Ui.para("You can take part, for a lot of money and your best people. Speed wins the race. Understanding decides what winning means."))
+				b.add_child(Ui.row([Ui.button("Look at the race", func(): a.close_dialog(); a.go("race"), "main"), Ui.button("Later", a.close_dialog)], 10)), 640.0)
+	elif int(Game.w.get("arena", {}).get("told", 0)) == 1:
+		Ring.watch(self, Game.w)
 	elif int(p.told) == 1 and p.shows:
 		p.told = 0
 		Showroom.evening(self, Game.w, p.shows[0])
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not e.pressed or e.echo:
+		return
+	if photo != null:
+		if e.keycode in [KEY_ESCAPE, KEY_F]:
+			leave_photo()
 		return
 	if e.keycode == KEY_ESCAPE and _overlay != null:
 		close_dialog()
@@ -537,12 +486,37 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				if not world.builder.on:
 					Game.set_speed(e.keycode - KEY_0)
+			KEY_K:
+				if e.ctrl_pressed:
+					menu.search.grab_focus()
+			KEY_F:
+				take_photos()
 			KEY_B:
 				if screen == "campus" and not world.builder.on:
 					start_building()
 			KEY_S:
 				if e.ctrl_pressed:
 					Game.act(Game.save(), "The game is saved.")
+
+## The camera comes out, and everything else goes away.
+func take_photos() -> void:
+	if photo != null or world.builder.on or not Game.running() or _overlay != null:
+		return
+	go("campus")
+	_page.visible = false
+	if _toasts: _toasts.visible = false
+	photo = Photo.new(self)
+	add_child(photo)
+
+func leave_photo() -> void:
+	if photo == null:
+		return
+	photo.leave()
+	photo.queue_free()
+	photo = null
+	_page.visible = true
+	if _toasts: _toasts.visible = true
+	redraw()
 
 # ---------- dialogs and messages ----------
 
@@ -669,7 +643,7 @@ func open_settings() -> void:
 			Game.save_settings()
 			app.graphics()), "Lower settings run faster and keep a laptop cooler."))
 		b.add_child(Ui.row([Ui.field("Music", Ui.slider(Game.settings.music, func(v): Game.settings.music = v; Game.save_settings())), Ui.field("Sounds around the building", Ui.slider(Game.settings.ambience, func(v): Game.settings.ambience = v; Game.save_settings()))], 18))
-		for s in [["autosave", "Save by itself at the end of every month"], ["sounds", "Music and sounds"], ["motion", "People walk through the building"], ["edge", "The view moves when the mouse touches the edge of the window"]]:
+		for s in [["autosave", "Save by itself at the end of every month"], ["sounds", "Music and sounds"], ["motion", "People walk through the building"], ["nights", "Night falls, also when time runs fast"], ["edge", "The view moves when the mouse touches the edge of the window"]]:
 			b.add_child(Ui.check(s[1], Game.settings[s[0]], func(on: bool):
 				Game.settings[s[0]] = on
 				Game.save_settings()))

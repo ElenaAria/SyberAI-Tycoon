@@ -336,19 +336,19 @@ static func read(s: String, before: float, whole: bool) -> float:
 	return s.to_float() if s.is_valid_float() else before
 
 ## A value between nothing and everything, such as a loudness.
-static func slider(value: float, action: Callable) -> Control:
+static func slider(value: float, action: Callable, say := T.pct, step := 5.0) -> Control:
 	var s := HSlider.new()
 	s.min_value = 0.0
 	s.max_value = 100.0
-	s.step = 5.0
+	s.step = step
 	s.value = value * 100.0
 	s.custom_minimum_size = Vector2(120, 26)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var n := text(T.pct(value), {}, 14, SOFT)
+	var n := text(say.call(value), {}, 14, SOFT)
 	n.custom_minimum_size.x = 46
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	s.value_changed.connect(func(v: float):
-		n.text = T.pct(v / 100.0)
+		n.text = say.call(v / 100.0)
 		action.call(v / 100.0))
 	return row([grow(s), n], 10)
 
@@ -472,6 +472,9 @@ static func face(seed_: int, size := 40.0, wears := Color.TRANSPARENT) -> Contro
 	c.custom_minimum_size = Vector2(size, size)
 	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	c.draw.connect(func():
+		if Look.own(seed_):
+			_own_face(c, Look.unpack(seed_), size / 40.0, wears)
+			return
 		var r := RandomNumberGenerator.new()
 		r.seed = seed_ * 7919 + 13
 		var u: float = size / 40.0
@@ -505,6 +508,57 @@ static func face(seed_: int, size := 40.0, wears := Color.TRANSPARENT) -> Contro
 			c.draw_arc(Vector2(23, 20) * u, 2.7 * u, 0, TAU, 16, INK, u, true)
 		c.draw_arc(Vector2(20, 21.6) * u, 3.0 * u, 0.5, PI - 0.5, 8, INK, u, true))
 	return c
+
+## A face the player put together: the same colours, more kinds of hair, and a beard.
+static func _own_face(c: Control, d: Dictionary, u: float, wears: Color) -> void:
+	var skin: Color = [Color("f3cfb3"), Color("e3b18c"), Color("c98d63"), Color("9a6440"), Color("6b4329")][d.skin]
+	var hair: Color = [Color("2a211d"), Color("5a3a22"), Color("a4672f"), Color("d8b46a"), Color("6d7478"), Color("8c3b26")][d.hair]
+	var shirt: Color = wears if wears.a > 0.0 else SERIES[d.shirt].darkened(0.1)
+	c.draw_circle(Vector2(20, 20) * u, 20 * u, Color.from_hsv(d.shirt / 8.0, 0.13, 0.95), true, -1.0, true)
+	if d.cut == 1:
+		c.draw_circle(Vector2(20, 20) * u, 11.5 * u, hair, true, -1.0, true)
+		c.draw_rect(Rect2(8.5 * u, 20 * u, 23 * u, 9 * u), hair)
+	if d.cut == 2:
+		c.draw_circle(Vector2(20, 6.6) * u, 4.4 * u, hair, true, -1.0, true)
+	var body_ := PackedVector2Array()
+	for i in 13:
+		var a := PI + PI * i / 12.0
+		body_.append(Vector2(20, 38) * u + Vector2(cos(a) * 13.0, sin(a) * 10.0) * u)
+	c.draw_colored_polygon(body_, shirt)
+	c.draw_rect(Rect2(17 * u, 24 * u, 6 * u, 7 * u), skin.darkened(0.08))
+	c.draw_circle(Vector2(20, 18.5) * u, 8.6 * u, skin, true, -1.0, true)
+	if d.beard:
+		var beard := PackedVector2Array()
+		for i in 13:
+			var a := PI * i / 12.0
+			beard.append(Vector2(20, 19.5) * u + Vector2(cos(a) * 8.4, sin(a) * 8.8) * u)
+		c.draw_colored_polygon(beard, hair.lerp(skin, 0.12))
+		c.draw_circle(Vector2(20, 19.2) * u, 6.3 * u, skin, true, -1.0, true)
+	var cap := PackedVector2Array()
+	for i in 13:
+		var a := PI + PI * i / 12.0
+		cap.append(Vector2(20, 17) * u + Vector2(cos(a) * 9.2, sin(a) * 8.6) * u)
+	match d.cut:
+		3:
+			for i in 8:
+				var a := PI + PI * i / 7.0
+				c.draw_circle(Vector2(20, 15.5) * u + Vector2(cos(a) * 8.0, sin(a) * 6.4) * u, 3.7 * u, hair, true, -1.0, true)
+		4:
+			c.draw_colored_polygon(cap, hair.lerp(skin, 0.45))
+		5:
+			c.draw_colored_polygon(cap, hair)
+			c.draw_circle(Vector2(25.5, 12.4) * u, 4.4 * u, hair, true, -1.0, true)
+		_:
+			c.draw_colored_polygon(cap, hair)
+	for x in [17.0, 23.0]:
+		c.draw_circle(Vector2(x, 20) * u, 1.1 * u, INK if skin.get_luminance() < 0.2 else Color("1d2229"), true, -1.0, true)
+		if d.glasses == 1:
+			c.draw_arc(Vector2(x, 20) * u, 2.7 * u, 0, TAU, 16, Color("1d2229"), u, true)
+		elif d.glasses == 2:
+			c.draw_rect(Rect2((x - 2.9) * u, 18.0 * u, 5.8 * u, 4.2 * u), Color("1d2229"), false, u)
+	if d.glasses:
+		c.draw_line(Vector2(19.5, 19.8) * u, Vector2(20.5, 19.8) * u, Color("1d2229"), u)
+	c.draw_arc(Vector2(20, 21.6) * u, 3.0 * u, 0.5, PI - 0.5, 8, Color("1d2229"), u, true)
 
 ## The company's mark: one of six shapes in its colour.
 static func draw_mark(c: CanvasItem, kind: int, color: Color, at: Vector2, s: float) -> void:

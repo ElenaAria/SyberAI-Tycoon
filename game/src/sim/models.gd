@@ -774,6 +774,9 @@ static func retire(w: Dictionary, id: int) -> String:
 
 const FAULTS := ["invents sources that don't exist", "forgets the question in long conversations", "answers politely and wrongly", "mixes up languages", "repeats itself without end", "gives away what others have asked"]
 
+static func fault_of(m: Dictionary) -> String:
+	return FAULTS[int(m.id) % FAULTS.size()]
+
 ## A model may leave the laboratory with a fault nobody has seen. Clean work and good tests make it rarer.
 static func _hide_fault(w: Dictionary, m: Dictionary) -> void:
 	if w.models.size() < 2 or int(w.co.stage) < 1:

@@ -1,12 +1,12 @@
-SYBERAI TYCOON 0.11.0
+SYBERAI TYCOON 0.13.0
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
            Keep the three program files together in one folder.
 
-Start      You found the company alone, in any year from 2000 to 2027.
-year       Research, cards, markets and rivals appear when their time
-           comes. Progress shows what people expect next.
+Start      You found the company alone, in any year from 2000 to
+year       2027, or in 2040. Research, cards, markets and rivals appear
+           when their time comes. Progress shows what people expect next.
 
 Tutorial   Your first company starts with one. For any other company:
            Settings, "Start the tutorial again".
@@ -24,10 +24,21 @@ Repairs    A red sign over a machine means that it stands still. Whoever
 Decisions  Now and then a window asks for one. Time stands still while it
            is open. If you close it, you find it again in World events.
 
+Photos     F puts everything else away: choose the hour and the weather,
+           take a picture, or watch your building grow like a film.
+           Pictures are kept in your folder Pictures, SyberAI Tycoon.
+
+Plans      Build, Blueprints, "Your own, and from friends": a plan can
+           be copied as a code, sent to a friend, and taken over there.
+
+Menu       It grows with the company. Ctrl+K searches pages, people and
+           models. A right click on a page keeps it at the top.
+
+Looks      Build, Looks: outer walls, roof and sign. Click a room with
+           Select to change its colour and floor. Furniture has a garden.
+
 Sound      Settings: music and the sounds around the building have a
            volume of their own.
-
-Menu       A click on the title of a group folds it up.
 
 Too hard?  Settings, "Difficulty": it can be changed at any time.
 
@@ -38,6 +49,8 @@ Language   Settings on the title screen: English or Turkish (Türkçe).
 Keys       Space        start and stop time
            1  2  3  4   speed (1 shows a single day)
            B            building mode
+           F            photo mode
+           Ctrl+K       search
            W A S D      move the camera, also with the arrow keys;
                         faster with Shift
            Q  E         turn it by a quarter

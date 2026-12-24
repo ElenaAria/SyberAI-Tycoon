@@ -128,9 +128,9 @@ static func person(app: App, w: Dictionary, id: int) -> Control:
 	]
 	if e.has("offer"):
 		acts.push_front(Ui.row([Ui.grow(Ui.para("{rival} offers {pay} a month. {name} decides on {date}.", {"rival": Rivals.info(e.offer.rival).get("name", ""), "pay": T.money(e.offer.pay), "name": e.name, "date": T.day(int(e.offer.until))}, 14, Ui.AMBER)), Ui.button("Match the offer", func(): Game.act(Staff.set_salary(w, id, e.offer.pay), "The offer is matched."), "main")], 10))
-	if e.dept == "infra" and not Centre.open(w).is_empty():
+	if e.role != "ceo" and (e.dept == "infra" and not Centre.open(w).is_empty() or not Abroad.ready(w).is_empty()):
 		var places := {}
-		for p in [0] + Centre.open(w).map(func(x): return int(x.id)):
+		for p in [0] + (Centre.open(w) if e.dept == "infra" else []).map(func(x): return int(x.id)) + Abroad.ready(w).map(func(x): return int(x.id)):
 			places[p] = Centre.title(w, p)
 		acts.append(Ui.field("Works at", Ui.pick(places, Centre.posted(w, e), func(p): Game.act(Centre.post(w, id, p))), "Technicians on the spot keep a data centre steadier and repair cards sooner."))
 	if not ceo:

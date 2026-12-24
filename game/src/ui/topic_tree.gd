@@ -11,6 +11,7 @@ const PLACES := {
 	"large_runs": [4, 2.6], "reasoning": [4, 5.0], "medical": [4, 7.0],
 	"robot_control": [5, 3.9], "tools": [5, 5.0],
 	"world_models": [5, 6.2], "light_chips": [6, 0.0], "continual": [6, 6.2],
+	"quantum": [7, 0.0], "brains": [8, 0.0], "makers": [8, 3.0],
 	"own_silicon": [6, 1.3], "frontier_runs": [6, 2.9], "self_improve": [6, 5.0],
 }
 ## The years before 2017, from left to right by time. Whoever starts later knows them already.
@@ -20,7 +21,7 @@ const PAST := {
 }
 ## Machines, buildings, electricity and the craft of training.
 const OPS := {
-	"airflow": [0, 0.0], "energy_care": [0, 1.0], "checkpoints": [0, 2.0], "outside_air": [1, 0.0], "liquid": [2, 0.5], "heat_reuse": [3, 0.5], "trading": [4, 1.0], "reactors": [5, 0.5],
+	"airflow": [0, 0.0], "energy_care": [0, 1.0], "checkpoints": [0, 2.0], "outside_air": [1, 0.0], "liquid": [2, 0.5], "heat_reuse": [3, 0.5], "trading": [4, 1.0], "reactors": [5, 0.5], "orbit": [6, 0.0], "fusion": [6, 1.0], "moon": [7, 0.5],
 	"schedules": [1, 2.0], "low_precision": [2, 3.0], "compilers": [2, 2.0], "curriculum": [3, 2.0], "rl": [4, 2.0],
 }
 const ROW := 52.0
@@ -29,6 +30,7 @@ const TOP := 24.0
 
 var places := PLACES
 var past := false
+var columns := 7.0 # more of them when the later years come
 var world := {}
 var chosen := ""
 var _nodes := {}
@@ -46,6 +48,7 @@ static func show_topics(w: Dictionary, now: String, choose: Callable, kind := ""
 		var x: Dictionary = C.TOPICS[id]
 		if not w.rnd.done.has(id) and (Era.known(x) or x.get("year", 0.0) > maxf(Era.LAST, Era.year + Era.AHEAD)):
 			continue # everybody knows it, or nobody has thought of it yet
+		t.columns = maxf(t.columns, t.places[id][0] + 1.0)
 		var b := Button.new()
 		b.text = T.t(x.name) if Rnd.in_time(id) else "%s (%d)" % [T.t(x.name), int(x.year)]
 		b.tooltip_text = T.t(C.TOPICS[id].text)
@@ -76,7 +79,7 @@ func look(id: String) -> Array:
 	return [Color("0c141d"), Ui.LINE, Ui.FAINT]
 
 func _place() -> void:
-	var step := size.x / 7.0
+	var step := size.x / columns
 	for id in _nodes:
 		var b: Button = _nodes[id]
 		b.position = Vector2(places[id][0] * step, (0.0 if past else TOP) + places[id][1] * ROW)
@@ -84,7 +87,7 @@ func _place() -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	var step := size.x / 7.0
+	var step := size.x / columns
 	for x in [] if past else [[0, 0, 2], [1, 2, 1], [2, 3, 1], [3, 4, 2], [4, 6, 1]]:
 		var open: bool = x[0] <= int(world.co.stage)
 		draw_string(Ui.body, Vector2(x[1] * step, 13), T.t(C.STAGES[x[0]].name), HORIZONTAL_ALIGNMENT_LEFT, step * x[2] - 16.0, 12, Ui.INK if open else Ui.FAINT)

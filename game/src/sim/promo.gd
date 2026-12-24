@@ -10,7 +10,7 @@ const ADS := {
 	"posters": {"name": "Posters and stations", "stage": 1, "push": 0.55, "brand": 1.7, "text": "Everybody sees them on the way to work. Slow, and good for the name."},
 	"sport": {"name": "The shirt of a football team", "stage": 2, "push": 0.6, "brand": 2.4, "text": "Expensive, and the whole country knows you."},
 }
-const SERIOUS := ["enterprise", "research", "industry", "healthcare", "robotics", "data"]
+const SERIOUS := ["enterprise", "research", "industry", "healthcare", "robotics", "data", "space"]
 const VENUES := {
 	"office": {"name": "In our own office", "stage": 0, "cost": 2500.0, "work": 5.0, "power": 0.35, "need": 0.0, "seats": 40, "text": "Coffee, a projector and forty chairs."},
 	"stream": {"name": "Live on the internet", "stage": 0, "year": 2008.0, "cost": 9000.0, "work": 9.0, "power": 0.6, "need": 8.0, "seats": 4000, "text": "Anybody can watch, and anybody can leave after a minute."},
@@ -49,7 +49,7 @@ static func open_ads(w: Dictionary) -> Array:
 static func strength(w: Dictionary, a: Dictionary) -> float:
 	var d: Dictionary = ADS[a.ad]
 	var seen: float = maxf(0.0, int(w.day) - int(a.day) - 30) / 150.0
-	return d.push * (d.get("serious", 1.0) if a.segment in SERIOUS else 1.0) * a.money / noise(w, a.segment) / (1.0 + seen) * (0.6 + 0.8 * Staff.eff(w, "marketing")) * World.mod(w, "marketing")
+	return d.push * (d.get("serious", 1.0) if a.segment in SERIOUS else 1.0) * a.money / noise(w, a.segment) / (1.0 + seen) * (0.6 + 0.8 * Staff.eff(w, "marketing")) * World.mod(w, "marketing") * (1.0 + Founder.fx(w, "ads"))
 
 ## How many more people of a market choose the company because of its advertising.
 static func push(w: Dictionary, seg: String) -> float:
@@ -129,7 +129,7 @@ static func call_off(w: Dictionary) -> String:
 	return ""
 
 static func speech(e: Dictionary) -> float:
-	return clampf(maxf(e.skills.get("leadership", 10.0), maxf(e.skills.get("marketing", 10.0), e.skills.get("product", 10.0))) * 0.8 + e.reputation * 0.2, 5.0, 99.0)
+	return clampf(e.get("gift", 0.0) + maxf(e.skills.get("leadership", 10.0), maxf(e.skills.get("marketing", 10.0), e.skills.get("product", 10.0))) * 0.8 + e.reputation * 0.2, 5.0, 99.0)
 
 ## What is known about the evening before it begins: [[text, points, most]].
 static func outlook(w: Dictionary, s: Dictionary) -> Array:
@@ -248,4 +248,4 @@ static func hype(w: Dictionary, p: Dictionary) -> float:
 
 ## Everything together, for one product: how many more people choose it.
 static func pull(w: Dictionary, p: Dictionary) -> float:
-	return (1.0 + push(w, p.segment)) * (1.0 + hype(w, p)) * (1.0 + brand(w) / 260.0)
+	return (1.0 + push(w, p.segment)) * (1.0 + hype(w, p)) * (1.0 + brand(w) / 260.0) * Social.pull(w)

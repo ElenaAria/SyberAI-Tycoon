@@ -182,7 +182,7 @@ void fragment() {
 const LAND := {
 	"": [[0.30, 0.42, 0.24], [0.42, 0.53, 0.30], 0.22], "spring": [[0.33, 0.47, 0.25], [0.47, 0.60, 0.33], 0.22], "autumn": [[0.39, 0.40, 0.23], [0.55, 0.50, 0.28], 0.24],
 	"white": [[0.80, 0.85, 0.90], [0.94, 0.96, 0.98], 0.07], "snow": [[0.80, 0.86, 0.92], [0.95, 0.97, 0.99], 0.07], "sand": [[0.74, 0.60, 0.40], [0.87, 0.74, 0.52], 0.12],
-	"sea": [[0.17, 0.32, 0.36], [0.30, 0.45, 0.45], 0.16], "mine": [[0.30, 0.27, 0.25], [0.42, 0.38, 0.35], 0.26],
+	"sea": [[0.17, 0.32, 0.36], [0.30, 0.45, 0.45], 0.16], "mine": [[0.30, 0.27, 0.25], [0.42, 0.38, 0.35], 0.26], "moon": [[0.40, 0.40, 0.41], [0.56, 0.55, 0.54], 0.2],
 }
 
 static func grass(kind := "") -> ShaderMaterial:
@@ -199,6 +199,26 @@ void fragment() {
 	ALBEDO = c * COLOR.rgb;
 	ROUGHNESS = 0.95;
 }".replace("DARK", "%f, %f, %f" % x[0]).replace("LIGHT", "%f, %f, %f" % x[1]).replace("GRAIN", "%f" % x[2]))
+
+## Our planet, seen from outside: seas, land, ice, and clouds that drift.
+static func earth() -> ShaderMaterial:
+	return _shader("earth", "shader_type spatial;
+//COMMON
+varying vec3 n;
+float three(vec3 p) { return (noise(p.xy + 3.7) + noise(p.yz + 9.1) + noise(p.zx + 17.3)) / 3.0; }
+void vertex() { n = normalize(VERTEX); }
+void fragment() {
+	float land = three(n * 5.0) * 0.5 + three(n * 12.0) * 0.32 + three(n * 34.0) * 0.18;
+	float cloud = three(n * 8.0 + vec3(TIME * 0.006, 5.0, 0.0)) * 0.42 + three(n * 21.0 + vec3(TIME * 0.009, 0.0, 2.0)) * 0.34 + three(n * 62.0) * 0.24;
+	vec3 ground = mix(vec3(0.20, 0.36, 0.16), vec3(0.62, 0.52, 0.33), smoothstep(0.42, 0.62, three(n * 5.0 + 20.0)));
+	vec3 c = mix(mix(vec3(0.03, 0.13, 0.34), vec3(0.05, 0.28, 0.46), smoothstep(0.44, 0.5, land)), ground, smoothstep(0.505, 0.525, land));
+	c = mix(c, vec3(0.93, 0.96, 0.99), smoothstep(0.80, 0.88, abs(n.y) + land * 0.12));
+	c = mix(c, vec3(0.97), smoothstep(0.52, 0.68, cloud) * 0.85);
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = lin(c);
+	EMISSION = lin(c) * 0.16 + vec3(0.12, 0.36, 0.85) * rim * 0.9;
+	ROUGHNESS = 0.8;
+}")
 
 ## Lines of the building grid, and which land belongs to the company.
 static func grid() -> ShaderMaterial:

@@ -130,6 +130,9 @@ const TOPICS := {
 	# --- from the years after 2027: nobody knows whether it will come like this
 	"world_models": {"year": 2028.3, "name": "World models", "field": "Models", "cost": 19000.0, "stage": 3, "needs": ["reasoning"], "cap": 3.0, "robot": 6.0, "text": "Models imagine what happens next before they act."},
 	"continual": {"year": 2029.6, "name": "Learning on the job", "field": "Training", "cost": 24000.0, "stage": 4, "needs": ["tools"], "cap": 4.0, "text": "Models keep learning after their training, from every task they finish."},
+	"quantum": {"year": 2036.5, "name": "Quantum computing", "field": "Training", "cost": 36000.0, "stage": 4, "needs": ["light_chips"], "train": 0.05, "opens": "Quantum computer", "text": "It tries all ways at once, as long as nobody looks. For some steps of a training nothing is faster."},
+	"brains": {"year": 2042.0, "name": "Chips like brains", "field": "Serving", "cost": 58000.0, "stage": 4, "needs": ["quantum"], "serve": 0.4, "text": "A model that needs as little energy as a light bulb. Nature took much longer for it."},
+	"makers": {"year": 2045.0, "name": "Models that design models", "field": "Models", "cost": 70000.0, "stage": 5, "needs": ["continual", "quantum"], "cap": 5.0, "rp": 0.1, "text": "Your best model suggests the next one, and explains why. Nobody understands all of the reasons."},
 	"light_chips": {"year": 2031.2, "name": "Computing with light", "field": "Serving", "cost": 30000.0, "stage": 4, "needs": ["own_silicon"], "serve": 0.5, "train": 0.15, "text": "Light instead of current: the same answers with a fraction of the energy."},
 	# --- machines, buildings and electricity
 	"airflow": {"ops": true, "year": 2003.0, "name": "Airflow in server rooms", "field": "Operations", "cost": 110.0, "stage": 1, "needs": [], "cooling": 0.12, "text": "Cold air where it is needed, and nowhere else. All cooling takes less electricity."},
@@ -139,6 +142,9 @@ const TOPICS := {
 	"heat_reuse": {"ops": true, "year": 2017.0, "name": "Using waste heat", "field": "Operations", "cost": 760.0, "stage": 2, "needs": ["liquid"], "reuse": 1.0, "rep": 4.0, "text": "Warm water from the server rooms heats houses nearby, and they pay for it."},
 	"trading": {"ops": true, "year": 2023.6, "name": "Trading electricity", "field": "Operations", "cost": 3300.0, "stage": 3, "needs": ["energy_care"], "trade": 0.18, "text": "Batteries buy when energy is cheap and sell when it is expensive, all by themselves."},
 	"reactors": {"ops": true, "year": 2030.4, "name": "Small reactors", "field": "Operations", "cost": 26000.0, "stage": 4, "needs": ["heat_reuse"], "opens": "Small reactor", "text": "A power station of your own, the size of a gymnasium."},
+	"orbit": {"ops": true, "year": 2038.5, "name": "Working in orbit", "field": "Operations", "cost": 40000.0, "stage": 4, "needs": ["reactors"], "rep": 5.0, "opens": "Station in orbit", "text": "Rockets have become cheap. Up there the sun never sets, and the cold is free."},
+	"fusion": {"ops": true, "year": 2041.5, "name": "Fusion", "field": "Operations", "cost": 52000.0, "stage": 4, "needs": ["reactors"], "saving": 0.05, "opens": "Fusion power station", "text": "The fire of the sun in a ring of magnets. It was always thirty years away. Now it isn't."},
+	"moon": {"ops": true, "year": 2046.0, "name": "Living on the Moon", "field": "Operations", "cost": 78000.0, "stage": 5, "needs": ["orbit", "fusion"], "rep": 6.0, "opens": "Moon base", "text": "Dust that gets everywhere, two weeks of night, and the best view anybody ever had."},
 	"checkpoints": {"ops": true, "year": 2012.5, "name": "Checkpoints", "field": "Training", "cost": 190.0, "stage": 1, "needs": [], "opens": "Hourly checkpoints", "text": "A run that fails goes on from an hour ago, not from last week."},
 	"schedules": {"ops": true, "year": 2015.8, "name": "Learning rate schedules", "field": "Training", "cost": 280.0, "stage": 1, "needs": ["checkpoints"], "cap": 0.4, "opens": "Automatic learning rate", "text": "The learning rate falls by itself near the end of a run."},
 	"low_precision": {"ops": true, "year": 2019.5, "name": "Low precision training", "field": "Training", "cost": 540.0, "stage": 1, "needs": ["checkpoints"], "opens": "8-bit training", "text": "Half the digits, almost the same result, and half as fast again."},
@@ -189,6 +195,9 @@ static var GPUS := { # the company's own chips join them: see Chips.use()
 	"swift_5": {"year": 2025.6, "name": "Swift S5 accelerator", "type": "accel", "cu": 7.0, "vram": 64.0, "bw": 2900.0, "watts": 750.0, "price": 51000.0, "power": 170.0, "upkeep": 40.0, "fail": 0.007, "train": 0.3, "serve": 1.7, "stage": 2},
 	"loom_20": {"year": 2028.4, "name": "Loom T20 accelerator", "type": "accel", "cu": 34.0, "vram": 144.0, "bw": 7200.0, "watts": 3600.0, "price": 235000.0, "power": 700.0, "upkeep": 180.0, "fail": 0.012, "train": 1.4, "serve": 0.5, "stage": 3},
 	"albatross": {"year": 2033.0, "name": "Albatross A1", "type": "gpu", "cu": 800.0, "vram": 4096.0, "bw": 90000.0, "watts": 52000.0, "price": 3900000.0, "power": 9000.0, "upkeep": 2100.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 4},
+	"pebble": {"year": 2036.0, "name": "Pebble P1", "type": "accel", "cu": 190.0, "vram": 768.0, "bw": 21000.0, "watts": 3600.0, "price": 460000.0, "power": 900.0, "upkeep": 420.0, "fail": 0.008, "train": 0.9, "serve": 1.35, "stage": 2},
+	"albatross_2": {"year": 2039.0, "name": "Albatross A2", "type": "gpu", "cu": 2600.0, "vram": 16384.0, "bw": 310000.0, "watts": 82000.0, "price": 9400000.0, "power": 13000.0, "upkeep": 4600.0, "fail": 0.010, "train": 1.0, "serve": 1.0, "stage": 4},
+	"nightjar": {"year": 2045.0, "name": "Nightjar N1", "type": "gpu", "cu": 8800.0, "vram": 65536.0, "bw": 1100000.0, "watts": 120000.0, "price": 24000000.0, "power": 17000.0, "upkeep": 9800.0, "fail": 0.009, "train": 1.05, "serve": 1.1, "stage": 5},
 }
 const CLOUD_CU_MONTH := 900.0
 const GPU_ROOM := {"slots": 48, "price": 90000.0, "rent": 2500.0, "stage": 1}
@@ -217,6 +226,7 @@ const SEGMENTS := {
 	"industry": {"name": "Industry-specific AI", "accounts": 60000.0, "price": 180.0, "growth": 0.28, "sens": 0.7, "tech": 34.0, "rep": 15.0, "usage": 4.0, "stage": 2, "who": "Factories, logistics and energy"},
 	"healthcare": {"year": 2010.0, "name": "Healthcare AI", "accounts": 18000.0, "price": 600.0, "growth": 0.26, "sens": 0.4, "tech": 50.0, "rep": 40.0, "usage": 8.0, "stage": 3, "who": "Hospitals and clinics"},
 	"robotics": {"year": 2011.0, "name": "Robotics AI", "accounts": 9000.0, "price": 900.0, "growth": 0.4, "sens": 0.5, "tech": 54.0, "rep": 30.0, "usage": 12.0, "stage": 3, "who": "Robot makers and warehouses"},
+	"space": {"year": 2038.0, "name": "Ships and stations", "accounts": 5200.0, "price": 2600.0, "growth": 0.45, "sens": 0.3, "tech": 88.0, "rep": 45.0, "usage": 16.0, "stage": 4, "who": "Shipyards, stations and mines beyond the air"},
 }
 const REGIONS := {
 	"anatolia": {"name": "Anatolia and Gulf", "share": 0.14, "power": 0.85, "energy": 1.0, "open": 90000.0, "rent": 9000.0},
@@ -239,7 +249,7 @@ const PRODUCT_KINDS := {
 	"api": {"year": 2008.0, "name": "Text generation API", "work": 35.0, "worth": 1.0, "use": 1.0, "churn": 1.0, "win": 1.0, "api": true, "segments": ["general", "coding", "data", "industry", "research"], "text": "Other companies build on it and pay for what they use."},
 	"embed": {"year": 2013.4, "name": "Embedding service", "work": 30.0, "worth": 0.9, "use": 0.7, "churn": 0.9, "win": 1.0, "api": true, "segments": ["data", "research", "enterprise"], "text": "Search and sorting for other programs. Light on computing."},
 	"media": {"year": 2004.0, "name": "Media studio", "work": 60.0, "worth": 1.0, "use": 1.0, "churn": 1.0, "win": 1.0, "segments": ["image", "audio"], "text": "Pictures, voices and music."},
-	"special": {"name": "Specialised industry model", "work": 90.0, "worth": 1.0, "use": 1.0, "churn": 1.0, "win": 1.0, "segments": ["healthcare", "industry", "robotics", "education", "research"], "text": "A service for one line of work."},
+	"special": {"name": "Specialised industry model", "work": 90.0, "worth": 1.0, "use": 1.0, "churn": 1.0, "win": 1.0, "segments": ["space", "healthcare", "industry", "robotics", "education", "research"], "text": "A service for one line of work."},
 	"suite": {"name": "Enterprise package", "work": 120.0, "worth": 1.45, "use": 1.25, "churn": 0.7, "win": 0.85, "stage": 2, "segments": ["enterprise", "industry", "healthcare", "research"], "text": "Accounts, support and a service agreement in one price."},
 	"private": {"name": "Private hosting contract", "work": 110.0, "worth": 2.1, "use": 1.9, "churn": 0.55, "win": 0.7, "segments": ["enterprise", "industry", "healthcare"], "text": "Each client gets computing of its own. Twice the price, twice the computing."},
 	"desk": {"until": 2019.0, "name": "Program for the desk", "work": 40.0, "worth": 1.0, "use": 0.8, "churn": 0.9, "win": 1.0, "segments": ["data", "education", "coding", "general", "audio", "industry", "enterprise", "research"], "text": "Comes on a disc or as a download, and runs next to the spreadsheet."},
@@ -250,16 +260,22 @@ const RIVALS := [
 	{"id": "helion", "name": "Helion Labs", "color": "ec4647", "founded": 2015, "strategy": "frontier", "staff": 640, "cash": 420e6, "cap": 46.0, "rep": 74.0, "gpu": 5200.0, "price": 1.1, "focus": ["general", "enterprise", "coding", "research"], "about": "Bets everything on having the most capable model."},
 	{"id": "brightwell", "name": "Brightwell AI", "color": "f47230", "founded": 1996, "strategy": "enterprise", "staff": 910, "cash": 310e6, "cap": 41.0, "rep": 70.0, "gpu": 3600.0, "price": 1.15, "focus": ["enterprise", "industry", "healthcare", "data"], "about": "Sells reliability and long contracts to large companies."},
 	{"id": "openmeadow", "name": "Openmeadow", "color": "008a17", "founded": 2013, "strategy": "open", "staff": 180, "cash": 60e6, "cap": 36.0, "rep": 61.0, "gpu": 900.0, "price": 0.6, "focus": ["general", "coding", "research", "education"], "about": "Publishes its models and undercuts everyone on price."},
-	{"id": "quantara", "name": "Quantara", "color": "6a4ce2", "founded": 1998, "strategy": "research", "staff": 260, "cash": 150e6, "cap": 42.0, "rep": 58.0, "gpu": 1700.0, "price": 1.0, "focus": ["research", "healthcare", "robotics"], "about": "A research house that ships late but strong."},
+	{"id": "quantara", "name": "Quantara", "color": "6a4ce2", "founded": 1998, "strategy": "research", "staff": 260, "cash": 150e6, "cap": 42.0, "rep": 58.0, "gpu": 1700.0, "price": 1.0, "focus": ["research", "healthcare", "robotics", "space"], "about": "A research house that ships late but strong."},
 	{"id": "lumo", "name": "Lumo Studio", "color": "ee7fac", "founded": 2018, "strategy": "creative", "staff": 95, "cash": 38e6, "cap": 32.0, "rep": 49.0, "gpu": 520.0, "price": 0.95, "focus": ["image", "audio", "general"], "about": "Makes tools that artists enjoy using."},
 	{"id": "tidewater", "name": "Tidewater Systems", "color": "00b894", "founded": 1991, "strategy": "price", "staff": 420, "cash": 120e6, "cap": 33.0, "rep": 52.0, "gpu": 1500.0, "price": 0.7, "focus": ["general", "data", "industry", "audio", "education"], "about": "Good enough, everywhere, and cheap."},
-	{"id": "kodama", "name": "Kodama Works", "color": "f2a600", "founded": 2008, "strategy": "niche", "staff": 140, "cash": 55e6, "cap": 35.0, "rep": 50.0, "gpu": 640.0, "price": 1.05, "focus": ["coding", "robotics", "industry"], "about": "Robots and developer tools, nothing else."},
+	{"id": "kodama", "name": "Kodama Works", "color": "f2a600", "founded": 2008, "strategy": "niche", "staff": 140, "cash": 55e6, "cap": 35.0, "rep": 50.0, "gpu": 640.0, "price": 1.05, "focus": ["coding", "robotics", "industry", "space"], "about": "Robots and developer tools, nothing else."},
 	{"id": "paperlane", "name": "Paperlane", "color": "257de0", "founded": 2023, "strategy": "fast", "staff": 48, "cash": 14e6, "cap": 25.0, "rep": 28.0, "gpu": 160.0, "price": 0.85, "focus": ["education", "general", "data"], "about": "A young company that copies fast and moves faster."},
 ]
 ## Corporations from other trades. They come when somebody has shown that the business is worth it: see Rivals.alarm().
+## Companies founded by people who used to work for the player; see Alumni.
+const SPINOFFS := [
+	{"id": "spin1", "name": "Second Breakfast", "color": "b06fd8", "founded": 9999, "strategy": "fast", "staff": 30, "cash": 12e6, "cap": 34.0, "rep": 24.0, "gpu": 90.0, "price": 0.88, "focus": ["general", "coding", "education"], "about": "Founded by somebody who knows your kitchen, your code and your weak points."},
+	{"id": "spin2", "name": "Own Roof", "color": "5bb7c9", "founded": 9999, "strategy": "niche", "staff": 26, "cash": 11e6, "cap": 33.0, "rep": 22.0, "gpu": 80.0, "price": 1.0, "focus": ["enterprise", "data", "industry"], "about": "They left with two boxes and a promise to do it better."},
+	{"id": "spin3", "name": "Plan B Laboratories", "color": "c98a5b", "founded": 9999, "strategy": "research", "staff": 34, "cash": 14e6, "cap": 36.0, "rep": 25.0, "gpu": 110.0, "price": 1.05, "focus": ["research", "healthcare", "robotics"], "about": "Everything you said was too early, they do now."},
+]
 const GIANTS := [
 	{"id": "vastora", "name": "Vastora", "color": "c9a227", "founded": 1979, "strategy": "enterprise", "staff": 1500, "cash": 900e6, "cap": 45.0, "rep": 66.0, "gpu": 5000.0, "price": 0.85, "alarm": 0.5, "focus": ["general", "coding", "enterprise", "data"], "about": "Shops, ships and telephones in forty countries. It buys its way into every market that looks worth taking."},
-	{"id": "nordhelm", "name": "Nordhelm Cloud", "color": "7fa6c9", "founded": 1988, "strategy": "frontier", "staff": 2200, "cash": 1600e6, "cap": 47.0, "rep": 72.0, "gpu": 9000.0, "price": 0.9, "alarm": 0.8, "focus": ["enterprise", "coding", "research", "industry", "general"], "about": "Runs a tenth of the world's servers, and wants to run its models as well."},
+	{"id": "nordhelm", "name": "Nordhelm Cloud", "color": "7fa6c9", "founded": 1988, "strategy": "frontier", "staff": 2200, "cash": 1600e6, "cap": 47.0, "rep": 72.0, "gpu": 9000.0, "price": 0.9, "alarm": 0.8, "focus": ["enterprise", "coding", "research", "industry", "general", "space"], "about": "Runs a tenth of the world's servers, and wants to run its models as well."},
 ]
 const STRATEGY := {
 	"frontier": {"name": "Capability first", "research": 1.25, "market": 0.9, "expand": 0.6},
@@ -339,6 +355,17 @@ const ACHIEVEMENTS := {
 	"listed": {"name": "The bell rings", "text": "Bring the company to the stock exchange."},
 	"startup": {"name": "Two become one", "text": "Buy a start-up."},
 	"stage": {"name": "One more thing", "text": "Show a product on a stage."},
+	"champion": {"name": "Champion", "text": "Win a cup in the arena."},
+	"statesman": {"name": "In the service of the country", "text": "Win a large project of the government."},
+	"patent": {"name": "Mine!", "text": "Get a patent."},
+	"handshake": {"name": "A handshake", "text": "Come to an agreement with a rival."},
+	"abroad": {"name": "Good morning, good night", "text": "Open an office of your own in another region."},
+	"cat": {"name": "Four paws", "text": "Take in an office cat."},
+	"campfire": {"name": "The quiet one sings", "text": "Spend a weekend in the mountains with everybody."},
+	"author": {"name": "Four hundred pages", "text": "Finish a book."},
+	"robot": {"name": "It moves", "text": "Finish a robot of your own."},
+	"listener": {"name": "A good listener", "text": "Find a hidden fault by talking to a model."},
+	"ending": {"name": "The end of the beginning", "text": "Finish the last race in a way you can tell your children."},
 	"silicon": {"name": "Sand and patience", "text": "Finish a chip of your own."},
 	"extreme": {"name": "Where nobody else builds", "text": "Open a data centre in the ice, the desert, a mine or the sea."},
 	"cable": {"name": "Under the sea", "text": "Lay a cable of your own between two regions."},
@@ -350,5 +377,10 @@ const ACHIEVEMENTS := {
 	"floors": {"name": "Moving up", "text": "Build a second floor."},
 	"own_site": {"name": "Our own design", "text": "Turn an empty site into a data centre for 288 graphics cards."},
 	"land": {"name": "Good neighbours", "text": "Buy the land next door."},
+	"boomerang": {"name": "The mug is still there", "text": "Somebody who had left comes back."},
+	"viral": {"name": "Everybody has seen it", "text": "Write something that thousands of people share."},
+	"spy_catcher": {"name": "By elimination", "text": "Find out who has been talking to a rival."},
+	"landmark": {"name": "Turn left at the fountain", "text": "Have a building that people take pictures of."},
+	"astronaut": {"name": "No neighbours", "text": "Open a station in orbit."},
 	"leader": {"name": "Global leader", "text": "Reach the final company stage."},
 }

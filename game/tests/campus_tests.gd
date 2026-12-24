@@ -471,7 +471,7 @@ static func centres(t: Node) -> void:
 			w.energy.util = 1.0
 			var o := Energy.place(w, int(s.id))
 			t.ok(o.temp < 27.0 and o.work == 1.0 and o.lit == 1.0 and o.pue > 1.05 and o.pue < 1.6, "%s runs %d cards at %.1f degrees with %d kW, PUE %.2f" % [kind, Centre.slots(s), o.temp, o.draw, o.pue])
-			t.ok(o.draw < Ai.SITES[kind].kw, "%s needs no more than its agreement asks for" % kind)
+			t.ok(o.draw < maxf(Ai.SITES[kind].kw, Ai.SITES[kind].get("sunlit", 0.0)), "%s needs no more than its agreement asks for" % kind)
 	# what belongs where
 	var y := with_site(t, "plot")
 	var w: Dictionary = y[0]

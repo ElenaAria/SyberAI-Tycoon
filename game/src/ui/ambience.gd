@@ -62,7 +62,7 @@ static func levels(kind: String, place: int, racks: int, near: float, inside: bo
 		out.rain = 0.0
 		out.wind = 0.0
 		out.air = 0.35
-	elif terrain == "mine":
+	elif terrain in ["mine", "space", "moon"]:
 		out.rain = 0.0
 		out.wind = 0.0
 		out.air = 0.2

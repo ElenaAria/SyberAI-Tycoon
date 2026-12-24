@@ -354,7 +354,7 @@ static func problems(w: Dictionary) -> Array:
 	elif not w.models.is_empty() and w.products.filter(func(p): return p.stage != "retired").is_empty():
 		add.call("There is a model but no product. Create one.", {}, "products")
 	if not Crisis.of(w).open.is_empty():
-		add.call("A decision is waiting: {event}.", {"event": "=" + Crisis.LIST[w.crisis.open.id].name}, "world")
+		add.call("A decision is waiting: {event}.", {"event": "=" + Crisis.info(w.crisis.open.id).name}, "world")
 	for ev in w.events:
 		if ev.choice != "" and not ev.decided:
 			add.call("A decision is waiting: {event}.", {"event": "=" + Events.info(ev).name}, "world")

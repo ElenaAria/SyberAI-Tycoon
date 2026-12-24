@@ -64,7 +64,7 @@ static func appear(w: Dictionary, kinds: Array = []) -> Dictionary:
 				worth += Data.price(tokens, {Ai.SEGMENT_DOMAIN[seg]: 1.0}, s.has.data.quality) * 1.1
 	if s.has.is_empty():
 		return appear(w, ["team"])
-	s.ask = maxf(20000.0, roundf(worth * R.between(w, 0.95, 1.35) * World.mod(w, "invest") * w.cfg.costs / 1000.0) * 1000.0)
+	s.ask = maxf(20000.0, roundf(worth * R.between(w, 0.95, 1.35) * World.mod(w, "invest") * w.cfg.costs * (1.0 - Founder.fx(w, "deal")) / 1000.0) * 1000.0)
 	s.least = s.ask * R.between(w, 0.82, 1.0)
 	var able: Array = w.rivals.filter(func(r): return r.alive and r.cash > s.ask * 3.0)
 	for i in mini(able.size(), R.integer(w, 0, 3)):
@@ -144,7 +144,7 @@ static func join(w: Dictionary, s: Dictionary) -> Dictionary:
 		var t: Dictionary = s.has.team
 		var n := 0
 		for i in int(t.n):
-			if Centre.in_office(w) >= Campus.desk_room(w) or not w.depts[C.ROLES[t.role].dept].open:
+			if Life.desks(w) >= Campus.desk_room(w) or not w.depts[C.ROLES[t.role].dept].open:
 				break
 			var e := Staff.make_person(w, t.role, int(t.level), 4.0)
 			e.morale = 60.0

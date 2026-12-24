@@ -23,6 +23,9 @@ var _where := {} # item id -> [MultiMesh, index]
 var _state := {} # item id -> Color given to the shader
 var _map := {}
 var _kinds := {}
+var _paints := {} # rooms whose walls have a colour of their own
+var _face := FACADE
+var _sign: Node3D
 var _doors := [] # of the floor being built: [{node, leaf, kind, pos, open}]
 var _node: Node3D
 var _rotors := [] # blades of wind turbines, which turn
@@ -36,8 +39,18 @@ func show_campus(c: Dictionary) -> void:
 func refresh() -> void:
 	_map = Campus.map(campus)
 	_kinds = {}
+	_paints = {}
+	_face = Style.wall_color(campus, Game.w.co.color if Game.w.has("co") else "257de0")
+	if _sign != null:
+		_sign.queue_free()
+		_sign = null
+	if Game.w.has("co") and not campus.get("under", false):
+		_sign = Yard.sign_of(campus, Game.w, roofed)
+		add_child(_sign)
 	for r in campus.rooms:
 		_kinds[int(r.id)] = r.kind
+		if r.get("paint", "") != "":
+			_paints[int(r.id)] = Color(r.paint)
 	for f in _floors:
 		f.node.queue_free()
 	_floors = []
@@ -64,8 +77,8 @@ func refresh() -> void:
 
 func _paint(room: int) -> Color:
 	if room == 0:
-		return FACADE
-	return Color(Build.ROOMS[_kinds[room]].wall)
+		return _face
+	return _paints.get(room, Color(Build.ROOMS[_kinds[room]].wall))
 
 ## Everything the mesh of a floor depends on.
 func _key(f: int, closed: bool) -> int:
@@ -75,7 +88,7 @@ func _key(f: int, closed: bool) -> int:
 			if e.z == f:
 				out.append([e, d[e]])
 		return out
-	return hash([f, closed, low, campus.rooms.filter(func(r): return int(r.floor) == f or (closed and int(r.floor) == f + 1)).map(func(r): return [r.id, r.kind, r.cells]), on.call(campus.walls), on.call(campus.holes),
+	return hash([f, closed, low, campus.rooms.filter(func(r): return int(r.floor) == f or (closed and int(r.floor) == f + 1)).map(func(r): return [r.id, r.kind, r.cells, r.get("paint", ""), r.get("tiles", "")]), _face, Style.of(campus), on.call(campus.walls), on.call(campus.holes),
 		campus.items.filter(func(i): return Build.ITEMS[i.kind].has("climb")).map(func(i): return [i.id, i.kind, i.x, i.z, i.rot, i.floor]), _map.shaft.keys().filter(func(cell): return cell.y == f), campus.items.filter(func(i): return int(i.floor) == f + 1 and Build.ITEMS[i.kind].get("roof", false)).map(func(i): return [i.x, i.z, i.rot]) if closed else []])
 
 ## Frames, doors and lift doors of a floor.
@@ -148,12 +161,13 @@ func _shell(f: int, closed: bool) -> ArrayMesh:
 		if int(r.floor) != f:
 			continue
 		m.on("floor")
-		m.glow = FLOORS[Build.ROOMS[r.kind].floor]
+		var tiles: String = r.get("tiles", "")
+		m.glow = FLOORS[tiles if tiles != "" else Build.ROOMS[r.kind].floor]
 		var cells := {}
 		for cell in r.cells:
 			if not _map.shaft.has(cell): # open above stairs and in the lift shaft
 				cells[cell] = true
-		_tiles(m, cells, 0.02, FLOOR_COLOR[r.kind])
+		_tiles(m, cells, 0.02, Color(Style.TONES[tiles]) if tiles != "" else FLOOR_COLOR[r.kind])
 	m.glow = 0.0
 	var high := STOREY if closed else (LOW if low else HIGH)
 	var edges := {}
@@ -197,15 +211,20 @@ func _shell(f: int, closed: bool) -> ArrayMesh:
 ## A flat roof with a low wall around it, over everything that has no floor above.
 func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 	var up := Vector3i(0, 1, 0)
-	m.on("floor")
-	m.glow = 4.0
+	var top: String = Style.of(campus).roof
 	for r in campus.rooms:
 		if int(r.floor) == f:
 			var cells := {}
 			for cell in r.cells:
 				if not _map.room.has(cell + up):
 					cells[cell] = true
-			_tiles(m, cells, STOREY + 0.012, ROOF)
+			m.on("floor")
+			m.glow = 2.0 if top == "deck" else 4.0
+			_tiles(m, cells, STOREY + 0.012, {"white": Color("d9dcdd"), "lawn": Color("5c8443"), "deck": Color("9c7350")}.get(top, ROOF))
+			if top in ["lawn", "deck"]:
+				m.glow = 0.0
+				m.on("solid")
+				Yard.on_roof(m, top, cells, STOREY + 0.02, int(r.id))
 	m.glow = 0.0
 	m.on("solid")
 	m.look(0.9)
@@ -229,7 +248,7 @@ func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 			for dz in range(-1, 1):
 				var cell := Vector3i(mid.x + dx, f, mid.y + dz)
 				free = free and _map.room.get(cell, 0) == int(r.id) and not _map.room.has(cell + up) and not _map.item.has(cell + up)
-		if free:
+		if free and not top in ["lawn", "deck"]:
 			var at := Vector3(mid.x, STOREY, mid.y)
 			if int(r.id) % 3 == 0:
 				m.look(0.8).box(at + Vector3(0, 0.1, 0), Vector3(3.0, 0.2, 1.4), Color("5d646d"), 0.02)

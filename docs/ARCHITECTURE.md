@@ -109,7 +109,7 @@ Rivals use the same benchmarks, the same `Models.fit()` and the same `Market.app
 
 A save is written to a new file, read back and checked, and only then replaces the old one, which becomes a backup (the latest six stay). A damaged save falls back to the newest good backup.
 
-When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. Version 6 adds heat and electricity: see above. Version 7 lets rivals fight back; the number keeps older programs from opening a world with corporations they don't know. Version 8 adds tenants, repairs, the network, chips, tasks, the stock exchange, start-ups, marketing and decisions, all of them empty at first; a known company starts with a little brand. The `oldsaves` test opens eleven games made with earlier versions and plays on.
+When the world's structure changes, raise `World.VERSION` and add a step to `World.migrate()`. Version 2 added AI development: older companies get servers for the cards they own, figures for the models they trained, a service for each product and enough computing to serve their customers, and their books don't change. Version 3 added the building: `Campus.shell()` makes one with the desks, rack places and laboratories the company had, and again no money moves. Version 4 allows several floors; the data stayed the same, and the number only keeps older programs from opening such a building. Version 5 gives every data centre its building, with as many places as before. Version 6 adds heat and electricity: see above. Version 7 lets rivals fight back; the number keeps older programs from opening a world with corporations they don't know. Version 8 adds tenants, repairs, the network, chips, tasks, the stock exchange, start-ups, marketing and decisions, all of them empty at first; a known company starts with a little brand. Version 9 adds the race, talks, robots, the founder, life in the office, offices abroad, pacts, the state, the arena and the album; elections and cups are counted from the day of the update. Version 10 adds former colleagues, social media, security and markets that open after 2036; `validate()` runs before the migration, so it accepts older saves without them. The `oldsaves` and `newersaves` tests open thirteen games made with earlier versions and play on.
 
 ## The calendar
 
@@ -139,6 +139,38 @@ A founder without a team does the work of every department nobody was hired for 
 - **Marketing** ends in one factor, `Promo.pull()`: campaigns in that market (with a ceiling), the excitement after an evening on the stage (fading within weeks), and the brand.
 - **Decisions** are data: `Crisis.LIST` holds texts, answers, effects and what may follow weeks later. To add one, write the entry and say in `fits()` when it can happen; the `decisions` test tries every answer and both ends. While the tutorial runs, none appear.
 
+## The race and the story
+
+`Race` opens when the company is large, the year late and some model very able. The project of the player has two figures that matter: `go`, what it can do, and `safe`, how much of that is understood; `Race.understood()` is their ratio, and it decides how likely each ending is (`hope()`). Rivals run the same race in `r.rivals`, each with a pace and a care of its own. `Race.ENDS` holds the endings; a company that has reached one goes on. `Story` writes nothing down: it reads the timeline, the ledger, the people and the awards of the company and makes chapters, facts and a verdict of them, so every company, also an old one, has a story.
+
+## Talking to a model
+
+`Talk.ASKS` holds prepared questions with five answers each, from hopeless to excellent. Which one is given depends on the model's skill in that field, the year and a fixed random number of the model, so the same question gets the same answer. `Talk.SLIPS` replaces an answer when the model has the matching hidden fault. Nothing is generated, and nothing leaves the game.
+
+## Robots, the founder and life in the office
+
+- **Robots** (`Robots`) are measured by `quality()`, mostly the skills of the model that is their brain, against `usual()`, what people expect that year. Whoever improves the model improves all robots at once. Robots of the company's own are entries in `robots.own` with a place; `Ops` counts them as hands for repairs, and `Walkers` lets them walk through the building.
+- **The founder** (`Founder`) is an ordinary employee with a page of their own. `Founder.fx(w, key)` adds up what was learned; the rules read it where they read research. `drive()` turns energy into work.
+- **Life** (`Life`) returns three numbers that `Staff` reads: morale, work and the desks that are needed. `Look` packs a face of the player's own into the same number that other people's looks are.
+- **Offices abroad** (`Abroad`) are buildings like data centres: `Centre.find()` returns them too, so building, walking and people work there without rules of their own.
+
+## The world around the company
+
+`Pacts` holds patents, licences, lawsuits and agreements, `Nation` parties, laws, elections, inspections and projects. A law is data: `Nation.LAWS[...].mods` multiplies into `World.mod()`, the same way world events do. `Arena` plays each cup completely on its day and keeps every answer; `Bout` only shows it afterwards.
+
+## Nights, traffic, photographs and plans
+
+`Traffic` draws cars, lamps, deliveries and the crane from what it sees: more purchases than yesterday send a lorry, more rooms a crane. The simulation knows nothing of them. `Album` keeps a small packed copy of the building whenever it changed, at most one a month and sixty in all; `Photo` plays them as a film. `Share` turns a blueprint into a line of text and back. Whatever comes in is read as plain JSON and rebuilt piece by piece from known rooms and furniture within fixed limits; anything else is refused, and the `plans` test tries.
+
+## After 2036, people who left, posts, spies and facades
+
+- **The future.** Content with a `year` after 2027 appears like everything else. `Era.FUTURE` is the one later year in which a company can be founded; the best rivals then start where the company starts. Places with `sunlit` make their own electricity and need no grid agreement; `terrain` "space" and "moon" are drawn by `Surroundings._outside()`.
+- **Former colleagues.** `Staff._leave()` hands everybody to `Alumni.add()` with the reason. Three of their companies can become real rivals: `C.SPINOFFS` holds what such a rival needs, and `Rivals.info()` finds them like all others.
+- **Social media.** `Social.topics()` lists what is worth a post today, with weights, from the real state of the company; `KINDS[...].fit` says how well each tone suits it. The effect on sales is at most six percent.
+- **Security.** `Guard.strike()` decides whether an attempt is stopped; what gets through becomes a decision from `Crisis.HACK`. For the hunt, `_clue()` only picks sentences that are true for the one who talks and wrong for at least one other suspect who is left, so thinking alone solves it; the `intruders` test plays forty cases.
+- **Looks.** `Style` keeps walls, roof and sign in `campus.style`, and colours in the room itself (`paint`, `tiles`). `Style.bill()` adds to the price of a plan, `Yard` draws what stands outside.
+- **The menu.** `Menu.useful()` says when a page appears. What was open once stays open (`w.menu`); the simulation never reads it. A new page needs a line there only if it should wait.
+
 ## Sound
 
 `Synth` calculates every sound when the game starts, in a second thread. `Music` writes a piece bar by bar from a key, a pace and chords, and plays its notes through one polyphonic player; `Ambience.levels()` says how loud each loop should be from the weather, the place and the distance of the camera. Neither touches the simulation or its random numbers.
@@ -161,4 +193,4 @@ English text is its own key: `T.t("Hire")`. `tr.json` maps it to Turkish. A valu
 
 ## Balance
 
-`tests/bot.gd` has three test players. The first manages well but rents all computing and takes ready-made designs; it reaches the stages after about 0.7, 1.2, 2, 3 and 4 to 5.5 game years. The second also uses its own hardware, cared-for data, tuning and better hosting: it arrives slightly earlier, and in the sixth year its monthly profit is about three times as high. A company that does nothing closes after about two years. A third, `Bot.modern`, also uses campaigns, evenings on the stage, tasks, start-ups, tenants, chips and the stock exchange: it reaches a larger share of the market and spends most of what that brings, so these things are a choice and no must. Check this with `tests/balance.tscn` after changing numbers.
+`tests/bot.gd` has three test players. The first manages well but rents all computing and takes ready-made designs; it reaches the stages after about 0.7, 1.2, 2, 3 and 4 to 5.5 game years. The second also uses its own hardware, cared-for data, tuning and better hosting: it arrives slightly earlier, and in the sixth year its monthly profit is about three times as high. A company that does nothing closes after about two years. A third, `Bot.modern`, also uses campaigns, evenings on the stage, tasks, start-ups, tenants, chips, the stock exchange and everything that came later (`Bot.newest`, left out with `--old`; what came with 0.13 alone with `--no13`): it reaches a larger share of the market and spends most of what that brings, so these things are a choice and no must. Check this with `tests/balance.tscn` after changing numbers.

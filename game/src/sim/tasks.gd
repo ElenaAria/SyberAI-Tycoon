@@ -13,6 +13,8 @@ const KINDS := {
 	"data": {"name": "Data jobs", "skills": ["data"], "depts": ["data", "research", "ml"], "likes": "steady", "color": "2a9c98"},
 	"chip": {"name": "Chip design", "skills": ["research", "infrastructure", "ml"], "depts": ["research", "infra", "ml"], "likes": "curious", "color": "e6c34a"},
 	"show": {"name": "Evening on the stage", "skills": ["marketing", "product"], "depts": ["marketing", "product", "sales", "software"], "likes": "ambitious", "color": "d987a8"},
+	"robot": {"name": "Robot workshop", "skills": ["engineering", "product", "infrastructure"], "depts": ["software", "product", "infra", "research"], "likes": "curious", "color": "57b8d9"},
+	"race": {"name": "The great project", "skills": ["research", "ml"], "depts": ["research", "ml", "training"], "likes": "curious", "color": "e85d75"},
 	"repair": {"name": "Repairs", "skills": ["infrastructure"], "depts": ["infra", "training", "software"], "likes": "steady", "color": "7f8d9c"},
 }
 const FOCUS := 0.10 # at once, because nothing else interrupts
@@ -69,12 +71,17 @@ static func jobs(w: Dictionary) -> Array:
 	var show: Dictionary = Promo.of(w).show
 	if show and show.work_done < show.work:
 		out.append({"kind": "show", "id": 0, "name": T.t(Promo.VENUES[show.venue].name), "part": show.work_done / show.work, "left": show.work - show.work_done, "pool": Promo.hands(w) - extra(w, "show"), "due": int(show.date)})
+	var bot: Dictionary = Robots.of(w).project
+	if bot and bot.state == "design":
+		out.append({"kind": "robot", "id": 0, "name": bot.name, "part": bot.done / bot.work, "left": bot.work - bot.done, "pool": Robots.hands(w) - extra(w, "robot"), "due": 0})
+	if Race.running(w) and int(w.race.on) > 0 and w.race.go < 100.0:
+		out.append({"kind": "race", "id": 0, "name": T.t(KINDS.race.name), "part": w.race.go / 100.0, "left": 100.0 - w.race.go, "pool": Race.hands(w) - extra(w, "race"), "due": 0})
 	if w.infra.gpus.values().reduce(func(a, b): return a + int(b), 0) > 0:
 		out.append({"kind": "repair", "id": 0, "name": T.t("Machines that broke"), "part": -1.0, "left": 0.0, "pool": Staff.out(w, "infra"), "due": 0})
 	for j in out:
 		var own := extra(w, j.kind, j.id)
 		j["own"] = own
-		j["days"] = j.left / maxf(0.02, own + j.pool)
+		j["days"] = j.left / maxf(0.02, own + j.pool) if j.kind != "race" else j.left / maxf(0.001, Race.step(w).go)
 	return out
 
 static func job(w: Dictionary, kind: String, id := 0) -> Dictionary:
@@ -95,6 +102,8 @@ static func waits(w: Dictionary, kind: String, id: int) -> bool:
 		"show":
 			var show: Dictionary = Promo.of(w).show
 			return not show.is_empty() and show.work_done < show.work
+		"robot": return Robots.of(w).project.get("state", "") == "design"
+		"race": return Race.running(w) and int(w.race.on) > 0 and w.race.go < 100.0
 		"repair": return not w.infra.gpus.is_empty()
 	return false
 

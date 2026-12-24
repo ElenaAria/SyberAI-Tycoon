@@ -16,10 +16,21 @@ static func fresh() -> Dictionary:
 
 ## Sum of one kind of effect over the completed topics.
 static func effect(w: Dictionary, key: String) -> float:
-	var s := 0.0
+	var s := Founder.fx(w, key)
 	for id in w.rnd.done:
 		s += C.TOPICS[id].get(key, 0.0)
+	if key in ["rp", "train"]:
+		s += (0.06 if key == "rp" else 0.04) * qubits(w)
 	return s
+
+## Quantum computers in all buildings; more than four don't help.
+static func qubits(w: Dictionary) -> int:
+	if Era.year < 2037.0 or not w.has("campus"):
+		return 0
+	var n: int = w.campus.fx.get("qubits", 0)
+	for s in w.infra.sites:
+		n += int(s.get("fx", {}).get("qubits", 0))
+	return mini(n, 4)
 
 static func available(w: Dictionary, id: String) -> bool:
 	var t: Dictionary = C.TOPICS[id]
@@ -55,7 +66,7 @@ static func lead_bonus(w: Dictionary) -> float:
 static func points_per_day(w: Dictionary, soon := false) -> float:
 	var need := compute_need(w)
 	var gear: float = 1.0 if need <= 0.0 else 0.7 + 0.3 * minf(1.0, Infra.split(w).research / need)
-	return ((Staff.could(w, "research") if soon else Staff.out(w, "research")) + Tasks.extra(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear
+	return ((Staff.could(w, "research") if soon else Staff.out(w, "research")) + Tasks.extra(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear * Pacts.study(w)
 
 ## Experiments a month at today's pace.
 static func lab_month(w: Dictionary) -> float:

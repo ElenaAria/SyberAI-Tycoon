@@ -39,6 +39,9 @@ const SITES := {
 	"polar": {"name": "Arctic station", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 4900000.0, "month": 74000.0, "days": 170, "power": 1.0, "steady": 0.35, "stage": 3, "climate": "polar", "terrain": "snow", "reach": 0.65, "regions": ["continental", "atlantic", "pacific"], "text": "The air outside cools for nothing nearly all year. Technicians travel for days, and snow lies on every panel."},
 	"desert": {"name": "Desert station", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 4100000.0, "month": 52000.0, "days": 110, "power": 1.0, "steady": 0.35, "stage": 3, "climate": "desert", "terrain": "sand", "reach": 0.8, "year": 2009.0, "regions": ["anatolia", "atlantic", "southern"], "text": "Eight hours of full sun a day for panels, and land without end. Cooling is hard work, and sandstorms wear machines down."},
 	"deep": {"name": "Undersea vault", "shape": "centre", "slots": 1536, "kw": 2500.0, "price": 11500000.0, "month": 88000.0, "days": 260, "power": 1.0, "steady": 0.35, "stage": 4, "climate": "deep", "terrain": "sea", "reach": 0.3, "under": true, "year": 2018.0, "regions": ["continental", "atlantic", "pacific"], "text": "Cold water all around and no dust in the air: machines last twice as long. When something fails, a ship has to come."},
+	# sunlit: kilowatts from its own panels, day and night; no grid operator is asked
+	"orbit": {"name": "Station in orbit", "shape": "centre", "slots": 1536, "kw": 0.0, "price": 780000000.0, "month": 3400000.0, "days": 420, "power": 1.0, "steady": 0.35, "stage": 4, "climate": "orbit", "terrain": "space", "reach": 0.18, "under": true, "year": 2040.0, "topic": "orbit", "sunlit": 60000.0, "regions": ["anatolia", "continental", "atlantic", "pacific", "southern"], "text": "Four hundred kilometres above everybody. Power comes from the sun, day and night, and heat simply leaves. When something fails, a rocket has to come."},
+	"moon": {"name": "Moon base", "shape": "centre", "slots": 1536, "kw": 0.0, "price": 2900000000.0, "month": 7200000.0, "days": 700, "power": 1.0, "steady": 0.35, "stage": 5, "climate": "moon", "terrain": "moon", "reach": 0.12, "under": true, "year": 2047.0, "topic": "moon", "sunlit": 80000.0, "regions": ["continental", "atlantic", "pacific"], "text": "No storm, no neighbour, no law against noise. Everybody who works there writes a book about it."},
 }
 const CLOUD_GB_PER_CU := 12.0
 const RESERVED := {"rate": 0.64, "days": 365}
@@ -62,7 +65,7 @@ const DOMAINS := {
 	"media": {"name": "Images and audio", "record": 1800.0, "price": 1.6, "stage": 1, "feeds": {"media": 1.0}, "text": "Pictures and recordings with descriptions."},
 }
 ## which data suits a market best
-const SEGMENT_DOMAIN := {"general": "dialog", "coding": "code", "education": "math", "data": "math", "image": "media", "audio": "media", "enterprise": "business", "research": "math", "industry": "industry", "healthcare": "industry", "robotics": "industry"}
+const SEGMENT_DOMAIN := {"general": "dialog", "coding": "code", "education": "math", "data": "math", "image": "media", "audio": "media", "enterprise": "business", "research": "math", "industry": "industry", "healthcare": "industry", "robotics": "industry", "space": "math"}
 const LICENCES := {
 	"open": {"name": "Open licence", "text": "Free to use, also commercially."},
 	"licensed": {"name": "Commercial licence", "text": "Paid for, with clear rights."},
@@ -120,6 +123,7 @@ const SEGMENT_DIMS := {
 	"industry": {"industry": 0.65, "enterprise": 0.2, "reasoning": 0.15},
 	"healthcare": {"industry": 0.45, "knowledge": 0.3, "reasoning": 0.25},
 	"robotics": {"industry": 0.4, "reasoning": 0.35, "media": 0.25},
+	"space": {"reasoning": 0.4, "industry": 0.3, "math": 0.3},
 }
 
 const ARCHS := {
@@ -225,4 +229,4 @@ const FIXES := {
 }
 const TOKENS_PER_REQUEST := 5000.0
 
-const FAMILIES := {"helion": "Corona", "brightwell": "Ledger", "openmeadow": "Clover", "quantara": "Axiom", "lumo": "Prism", "tidewater": "Current", "kodama": "Kite", "paperlane": "Origami", "vastora": "Basalt", "nordhelm": "Fjord"}
+const FAMILIES := {"helion": "Corona", "brightwell": "Ledger", "openmeadow": "Clover", "quantara": "Axiom", "lumo": "Prism", "tidewater": "Current", "kodama": "Kite", "paperlane": "Origami", "vastora": "Basalt", "nordhelm": "Fjord", "spin1": "Crumb", "spin2": "Gable", "spin3": "Detour"}

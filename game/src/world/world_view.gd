@@ -12,6 +12,11 @@ const SHOWN_HOUR := 13.5 # at normal speed and faster, days are too short to wat
 
 var building: Building
 var crowd: Crowd
+var walkers := Walkers.new() # robots and the cat
+var traffic := Traffic.new()
+var photo := false # the camera is out: people move, but no day passes
+var _seen_rooms := -1 # rooms and purchases that were there when we last looked
+var _seen_buys := {}
 var around: Surroundings
 var rig: Rig
 var builder: Builder
@@ -53,7 +58,7 @@ func _init() -> void:
 	crowd = Crowd.new()
 	rig = Rig.new()
 	builder = Builder.new()
-	for n in [around, building, crowd, rig, builder]:
+	for n in [around, traffic, building, crowd, walkers, rig, builder]:
 		add_child(n)
 	builder.view = self
 	_mark = MeshInstance3D.new()
@@ -103,6 +108,13 @@ func sync(w: Dictionary) -> void:
 		crowd.place = place
 		_sky(w)
 		around.show_land(c)
+		if fresh:
+			traffic.show_land(c)
+			_seen_rooms = -1
+		elif _seen_rooms >= 0 and c.rooms.size() > _seen_rooms:
+			var bounds := Campus.box_of(c.rooms[-1])
+			traffic.build(Vector3(bounds.position.x - 3.0, 0.0, bounds.position.y - 3.0))
+		_seen_rooms = c.rooms.size()
 		building.show_campus(c)
 		crowd.show_campus(w, c, Paths.new(c))
 		if fresh:
@@ -111,12 +123,55 @@ func sync(w: Dictionary) -> void:
 		mark()
 	crowd.world = w
 	crowd.refresh()
+	walkers.show_all(_others(w), crowd.paths, c, _key)
+	_goods(w)
 	_racks(w)
 	_sky(w)
 	around.show_land(c) # only does something when the season has changed
 	_wind = clampf(Energy.wind(w.co.region if place == 0 else Centre.find(w, place).region, int(w.day)) * 2.2, 0.05, 1.0)
 	show_heat()
 	show_alarms()
+
+## What was bought arrives in a lorry.
+func _goods(w: Dictionary) -> void:
+	var now := {"company": _company.get_slice(" ", 0) + str(w.co.founded), "n": w.transactions.filter(func(x): return x.cat == "equipment").size(), "last": int(w.transactions[-1].day) if w.transactions else 0}
+	if _seen_buys.get("company", "") == now.company and now.n > int(_seen_buys.n):
+		traffic.deliver()
+	_seen_buys = now
+
+## The film of the photo mode shows the building as it was.
+func show_past(c: Dictionary) -> void:
+	_key = ""
+	around.show_land(c)
+	building.show_campus(c)
+	level = mini(level, maxi(0, Campus.floors(c) - 1)) if not on_roof() else Campus.floors(c)
+	_apply_level()
+
+## Everything as it is today.
+func again() -> void:
+	_key = ""
+	sync(Game.w)
+
+func refresh_sky() -> void:
+	_sky(Game.w)
+
+func show_names(on: bool) -> void:
+	_label.visible = on
+	_alarms.visible = on
+	_heat.visible = on
+
+## Who else walks around here: robots that work in this building, and the cat.
+func _others(w: Dictionary) -> Array:
+	var out := []
+	if place == 0 and w.get("life", {}).get("cat", {}):
+		out.append({"kind": "cat", "look": int(w.life.cat.coat)})
+	for x in w.get("robots", {}).get("own", []):
+		if int(x.place) == place:
+			var r := Robots.find(w, int(x.made))
+			if r:
+				for i in mini(int(x.n), 4):
+					out.append({"kind": r.kind, "look": Robots.BODIES.keys().find(r.body)})
+	return out
 
 ## The weather and the season where this building stands.
 func _sky(w: Dictionary) -> void:
@@ -161,7 +216,7 @@ func show_alarms() -> void:
 ## A film over the floor of each server room, from blue to red, with its temperature above.
 func show_heat() -> void:
 	var on := heat and not builder.on and not building.roofed and not _campus.is_empty() and Game.w != null and not Game.w.is_empty()
-	var halls: Array = Energy.place(Game.w, place).halls if on else []
+	var halls: Array = Energy.place(Game.w, place).get("halls", []) if on else []
 	var key := "%d %d %s" % [place, level, halls.map(func(h): return [h.id, roundi(h.temp)])] if on else ""
 	if key == _heat_key and (on or _heat.get_child_count() == 0):
 		return
@@ -205,6 +260,7 @@ func _apply_level() -> void:
 	building.level = level
 	building.roofed = not builder.on and level >= top
 	crowd.level = level
+	walkers.show_level(level)
 	around.level = level
 	rig.height = mini(level, top) * Building.STOREY - (Building.STOREY if building.roofed and top > 0 else 0.0)
 
@@ -292,26 +348,38 @@ func _process(delta: float) -> void:
 	delta = minf(delta, 0.1)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
 	rig.step(delta, not typing and not covered, _edge(delta))
-	var speed: int = 2 if demo else Game.speed
+	var speed: int = 2 if demo else (1 if photo else Game.speed)
 	if demo:
 		rig.yaw += delta * 0.035
-	if speed == 1: # one day in a little more than a minute; the night passes quickly
+	if photo:
+		pass # the player chooses the hour
+	elif speed == 1 or speed > 1 and Game.settings.get("nights", true): # one day in a little more than a minute; the night passes quickly
 		hour += delta * (11.0 / 62.0 if hour >= 7.5 and hour < 19.0 else 13.0 / 13.0)
 		hour = fmod(hour, 24.0)
 	elif speed > 1:
 		hour = move_toward(hour, SHOWN_HOUR, delta * 4.0) if hour < 9.0 or hour > 17.0 else 9.0 + fmod(hour - 9.0 + delta * 0.05, 8.0)
-	around.hour(hour)
+	var here := hour_here()
+	around.hour(here)
 	around.drops.step(delta, rig.goal)
+	if (speed > 0 or demo) and Game.settings.motion:
+		traffic.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], around.night)
 	if speed > 0 and Game.settings.motion:
 		building.blow(0.35 + 0.9 * _wind, delta)
-	crowd.hour = hour
+	crowd.hour = here
 	if speed > 0 and not builder.on and Game.settings.motion:
 		crowd.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], rig.camera.global_position)
+		walkers.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed])
 		building.swing(crowd.spots(), crowd.riders(), delta)
 		for i in building.campus.get("items", []):
 			if i.kind in ["desk", "boss"]:
 				building.set_state(int(i.id), 1.0 if crowd.lit.get(int(i.user), 0) == int(i.id) else 0.0)
 	_follow()
+
+## The hour in the building that is shown. While days fly past, it is always day.
+func hour_here() -> float:
+	if place == 0 or demo or photo or not Game.running() or Game.speed > 1 and not Game.settings.get("nights", true):
+		return hour
+	return Abroad.hour(Game.w, place, hour)
 
 # ---------- pointing and choosing ----------
 
@@ -397,6 +465,10 @@ func at_pointer(p: Vector2) -> Dictionary:
 		if d < minf(near, maxf(9.0, a.distance_to(b) * 0.4)):
 			near = d
 			best = {"kind": "person", "id": id}
+	for x in walkers.list:
+		if x.kind == "cat" and level == 0 and not on_roof() and not rig.camera.is_position_behind(x.node.position):
+			if rig.camera.unproject_position(x.node.position + Vector3(0, 0.2, 0)).distance_to(p) < near:
+				return {"kind": "cat", "id": 1}
 	if best.kind != "":
 		return best
 	var c: Dictionary = building.campus

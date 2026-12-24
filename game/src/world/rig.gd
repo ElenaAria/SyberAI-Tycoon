@@ -46,7 +46,7 @@ func look_at_land(c: Dictionary, now := true) -> void:
 		var x := Rect2(Campus.box_of(r))
 		box = x if box.size == Vector2.ZERO else box.merge(x)
 	for i in c.items:
-		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false) and not i.kind in ["garden", "solar", "solar_2", "solar_3", "solar_4"]:
+		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false) and not i.kind.begins_with("y_") and not i.kind in ["garden", "solar", "solar_2", "solar_3", "solar_4"]:
 			box = box.merge(Rect2(Vector2(i.x, i.z), Vector2(Campus.size_of(i.kind, i.rot))))
 	goal = Vector3(box.get_center().x, 0, box.get_center().y)
 	yaw = deg_to_rad(28.0)

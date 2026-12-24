@@ -3,7 +3,7 @@ extends RefCounted
 ## What lies over the 3D world: the figures of the building, whoever or
 ## whatever is chosen, and all tools of building mode.
 
-const TOOLS := [["select", "Select"], ["room", "Rooms"], ["hole", "Doors and windows"], ["wall", "Walls"], ["item", "Furniture"], ["print", "Blueprints"], ["erase", "Remove"]]
+const TOOLS := [["select", "Select"], ["room", "Rooms"], ["hole", "Doors and windows"], ["wall", "Walls"], ["item", "Furniture"], ["print", "Blueprints"], ["looks", "Looks"], ["erase", "Remove"]]
 
 static func hud(app: App, w: Dictionary) -> Control:
 	var root := Control.new()
@@ -17,7 +17,7 @@ static func hud(app: App, w: Dictionary) -> Control:
 		right.offset_top = 14
 		right.offset_right = -14
 		root.add_child(right)
-	app.world.rig.inset = Vector2(212.0 if b.on else (400.0 if app.world.place == 0 else 450.0), 330.0 if right != null else 0.0)
+	app.world.rig.inset = Vector2(212.0 if b.on else (400.0 if _office(app) else 450.0), 330.0 if right != null else 0.0)
 	app.world.rig.low = 226.0 if b.on else 74.0
 	app.world.rig.high = (132.0 if b.on else 62.0) + (app.guide.height() if app.guide else 0.0) # below the floor switch
 	app.lift_messages(app.world.rig.low + 18.0)
@@ -69,25 +69,27 @@ static func _press(app: App, icon: String, text: String, action: Callable, on :=
 # ---------- looking around ----------
 
 static func _facts(app: App, w: Dictionary) -> Control:
-	var clock := "%02d:%02d" % [int(app.world.hour), int(fmod(app.world.hour, 1.0) * 6.0) * 10]
+	var hour := app.world.hour_here()
+	var clock := "%02d:%02d" % [int(hour), int(fmod(hour, 1.0) * 6.0) * 10]
 	var rows := [Ui.row([Ui.grow(_places(app, w)), Ui.text(clock, {}, 14, Ui.SOFT)])]
 	rows.append(_sky(w, app.world.place))
-	rows.append_array(_office_facts(app, w) if app.world.place == 0 else _centre_facts(app, w, Centre.find(w, app.world.place)))
+	rows.append_array(_office_facts(app, w) if app.world.place == 0 else _branch_facts(app, w, Centre.find(w, app.world.place)) if _office(app) else _centre_facts(app, w, Centre.find(w, app.world.place)))
 	return _glass(rows, 250.0, 5)
 
-const SKY := {"clear": "Sunny", "cloud": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow", "sand": "Sandstorm", "heat": "Heat wave", "calm": "Under the ground"}
+const SKY := {"clear": "Sunny", "cloud": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow", "sand": "Sandstorm", "heat": "Heat wave", "calm": "Under the ground", "space": "In orbit", "moon": "On the Moon", "sea": "Under the sea"}
 
 static func _sky(w: Dictionary, p: int) -> Control:
 	var r: String = w.co.region if p == 0 else Energy.clime(Centre.find(w, p))
 	var kind := Energy.weather(r, int(w.day))
-	return _line("Weather" if kind != "calm" else "Surroundings", "%s, %s" % [T.t(SKY[kind] if r != "deep" else "Under the sea"), T.degrees(Energy.outside(r, int(w.day)))], Ui.AMBER if kind in ["storm", "heat", "sand"] else Ui.INK)
+	return _line("Weather" if kind != "calm" else "Surroundings", "%s, %s" % [T.t(SKY[{"deep": "sea", "orbit": "space", "moon": "moon"}.get(r, kind)]), T.degrees(Energy.outside(r, int(w.day)))], Ui.AMBER if kind in ["storm", "heat", "sand"] else Ui.INK)
 
 ## The name of the building, or a list of all of them once the company has several.
 static func _places(app: App, w: Dictionary) -> Control:
-	if Centre.open(w).is_empty():
+	var others: Array = Centre.open(w) + Abroad.ready(w)
+	if others.is_empty():
 		return Ui.strong(Infra.office(w).name, {}, 16)
 	var names := {}
-	for p in [0] + Centre.open(w).map(func(s): return int(s.id)):
+	for p in [0] + others.map(func(s): return int(s.id)):
 		names[p] = Centre.title(w, p)
 	var pick := Ui.pick(names, app.world.place, func(p): app.visit(p))
 	pick.custom_minimum_size.x = 168
@@ -112,6 +114,15 @@ static func _office_facts(app: App, w: Dictionary) -> Array:
 	if int(away.racks) + int(away.labs) + int(away.desks) > 0:
 		rows.append(Ui.soft("Some equipment stands in rented rooms elsewhere, because this land has no space for it.", {}, 13))
 	return rows
+
+## Desks and offices, at home or abroad; not a data centre.
+static func _office(app: App) -> bool:
+	return app.world.place == 0 or Abroad.is_branch(Game.w, app.world.place)
+
+static func _branch_facts(app: App, w: Dictionary, b: Dictionary) -> Array:
+	var team := Centre.crew(w, int(b.id))
+	return [_line("People here", T.t("{a} of {b}", {"a": app.world.crowd.present(), "b": team.size()})), _line("Workstations", T.t("{a} for {b} people", {"a": int(b.fx.desks), "b": team.size()})), _line("Floor space", "%s m²" % T.num(b.fx.m2)), _line("Comfort at the desks", T.dec(b.fx.comfort, 0), Ui.score_color(b.fx.comfort)),
+		_line("Known in the region", T.pct(Abroad.strength(w, b))), _line("Rent a month", T.money(Abroad.SIZES[int(b.size)].month * clampf(C.REGIONS[b.region].rent / 16000.0, 0.6, 1.6) * w.cfg.costs)), Ui.row([Ui.button("People and hiring there", func(): app.go("infra"))])]
 
 ## Supply and need of a building.
 static func _supply(name: String, have: float, need: float, unit := "") -> Control:
@@ -176,8 +187,9 @@ static func _bar(app: App, w: Dictionary) -> Control:
 	return _glass([Ui.row([
 		_press(app, "build", "Build", func(): app.start_building(), false, true),
 		_press(app, "wall", "Low walls", func(): v.building.low = not v.building.low; v.building.refresh(); app.redraw(), v.building.low),
-		_press(app, "heat", "Temperature", func(): v.heat = not v.heat; v.show_heat(); app.redraw(), v.heat) if Energy.place(w, v.place).halls else null,
+		_press(app, "heat", "Temperature", func(): v.heat = not v.heat; v.show_heat(); app.redraw(), v.heat) if Energy.place(w, v.place).get("halls", []) else null,
 		_press(app, "view", "Whole building", func(): v.rig.look_at_land(v.shown(), false)),
+		_press(app, "photo", "Photo mode (F)", func(): app.take_photos(), false, false, true),
 		Ui.text("W A S D or pull the ground to move, right button to turn, wheel to zoom", {}, 13, Ui.FAINT) if app.size.x >= 1300.0 else null].filter(func(x): return x != null), 8)])
 
 static func _inspect(app: App, w: Dictionary) -> Control:
@@ -189,7 +201,7 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 			if e.is_empty():
 				return null
 			var job := Crowd.job(w, e)
-			var desk := Campus.desk_of(w.campus, id) if v.place == 0 else {}
+			var desk := Campus.desk_of(v.shown(), id) if _office(app) else {}
 			var picking: bool = app.ui_state.get("give_desk", 0) == id
 			return _glass([Ui.row([Ui.face(int(e.look), 44.0, Color(Crowd.SHIRTS.get(e.dept, "7a8088"))), Ui.col([Ui.strong(e.name, {}, 16), Ui.soft(Staff.title(e), {}, 13)], 0)], 12),
 				Ui.row([Ui.chip(v.crowd.doing(id), Ui.SERIES[1])]), Ui.para(job[0], job[1], 14), Ui.rule(),
@@ -198,6 +210,11 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 				_line("Floor", floor_name(v.crowd.floor_of(id), 99)),
 				_line("Comfort at the desk", T.dec(desk.get("comfort", 0.0), 0) if desk else T.t("no desk")) if v.place == 0 else _line("Works at", Centre.title(w, v.place)),
 				Ui.row([Ui.button("Employee page", func(): app.go("person", id)), Ui.button("Back to the office", func(): Game.act(Centre.post(w, id, 0))) if v.place != 0 else Ui.button("Choose a desk" if not picking else "Click on a desk", func(): app.ui_state["give_desk"] = 0 if picking else id; app.redraw(), "main" if picking else "")], 8)], 300.0)
+		"cat":
+			var c: Dictionary = Life.of(w).cat
+			if c.is_empty():
+				return null
+			return _glass([Ui.strong(c.name, {}, 16), Ui.soft("The office cat", {}, 13), CatView.of(int(c.coat), not v.walkers.napping(), 120.0), Ui.meter("How much it likes you", T.dec(c.love, 0), c.love / 100.0, Color("d987a8")), Ui.row([Ui.button("Stroke it", func(): Game.act(Life.stroke(w), "It purrs."), "main"), Ui.button("Life in the office", func(): app.go("life"))], 8)], 300.0)
 		"item":
 			var i := Campus.item(v.shown(), id)
 			if i.is_empty():
@@ -306,7 +323,7 @@ static func _tools(app: App, w: Dictionary) -> Control:
 	var free := app.size.x - 272.0
 	for t in TOOLS:
 		tabs.add_child(_press(app, t[0], t[1], func():
-			var first: String = ({"room": "office", "hole": "door", "item": "desk", "print": "office4"} if app.world.place == 0 else {"room": "server", "hole": "door", "item": "pod", "print": "dc16"}).get(t[0], "")
+			var first: String = ({"room": "office", "hole": "door", "item": "desk", "print": "office4", "looks": "wall"} if _office(app) else {"room": "server", "hole": "door", "item": "pod", "print": "dc16", "looks": "wall"}).get(t[0], "")
 			b.choose(t[0], first), b.tool == t[0], false, free < 980.0 and b.tool != t[0]))
 	tabs.add_child(Ui.space())
 	tabs.add_child(Ui.disabled(_press(app, "undo", "Undo", b.undo, false, false, free < 1150.0), "" if b._undo else "There is nothing to undo."))
@@ -326,10 +343,10 @@ static func _tools(app: App, w: Dictionary) -> Control:
 				var h: Dictionary = Build.HOLES[k]
 				shelf.add_child(_card(app, h.name, T.money(h.price * rate), h.text, func(): b.choose("hole", k), b.option == k, "", func(c, box): _paint_hole(c, box, k)))
 		"item":
-			var here := Build.GROUPS.keys().filter(func(g): return g != "dc" if app.world.place == 0 else not g in ["work", "meet"])
+			var here := Build.GROUPS.keys().filter(func(g): return g != "dc" if _office(app) else not g in ["work", "meet"])
 			var group: String = app.ui_state.get("shelf", "work")
 			if not group in here:
-				group = "work" if app.world.place == 0 else "dc"
+				group = "work" if _office(app) else "dc"
 			var names := {}
 			for g in here:
 				names[g] = Build.GROUPS[g]
@@ -342,8 +359,7 @@ static func _tools(app: App, w: Dictionary) -> Control:
 		"print":
 			var set_: String = app.ui_state.get("prints", "wing")
 			var sets := Build.PRINT_SETS.duplicate()
-			if b.draft.blueprints:
-				sets["own"] = "Your own"
+			sets["own"] = "Your own, and from friends"
 			shelf.add_child(_groups(sets, set_, func(g): app.ui_state["prints"] = g; app.redraw()))
 			for k in Build.BLUEPRINTS:
 				var p: Dictionary = Build.BLUEPRINTS[k]
@@ -352,11 +368,21 @@ static func _tools(app: App, w: Dictionary) -> Control:
 				if not Campus.belongs(b.draft, p) or not Campus.belongs(b.draft, Build.ROOMS[p.kind]) or not _on_shelf(p):
 					continue
 				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "A finished room with everything in it.", func(): b.choose("print", k), b.option == k, Campus.offered(w, p), func(c, box): _paint_print(c, box, p)))
+			if set_ == "own":
+				shelf.add_child(_trade(app, b))
 			for n in (b.draft.blueprints.size() if set_ == "own" else 0):
 				var p: Dictionary = b.draft.blueprints[n]
 				if not Campus.belongs(b.draft, p):
 					continue
 				shelf.add_child(_card(app, p.name, T.money(b.print_price(p)), "Your own blueprint.", func(): b.choose("print", str(n)), b.option == str(n), Campus.offered(w, p), func(c, box): _paint_print(c, box, p)))
+		"looks":
+			shelf.add_child(_groups({"wall": "Outer walls", "roof": "Roof", "sign": "Sign"}, b.option, func(g): b.choose("looks", g)))
+			var table: Dictionary = {"wall": Style.WALLS, "roof": Style.ROOFS, "sign": Style.SIGNS}[b.option]
+			var size := Style.outline(b.draft)
+			for k in table:
+				var x: Dictionary = table[k]
+				var cost: float = x.price * rate * {"wall": size[0], "roof": size[1], "sign": 1}[b.option]
+				shelf.add_child(_card(app, x.name, T.money(cost), "What the whole building looks like from outside. A beautiful one brings applicants, pictures and a little fame.", func(): b.change(func(c): return Style.set_part(c, b.option, k)), Style.of(b.draft)[b.option] == k, _later(int(x.get("stage", 0)) > stage), func(c, box): _paint_look(c, box, b.option, k)))
 		_:
 			shelf.add_child(Ui.para({"select": "Click on furniture or a room to choose it. Drag furniture to move it, R turns it, Delete removes it.", "wall": "Drag along the grid to draw a wall through a room. A wall from side to side makes two rooms.", "erase": "Click on furniture, a door, a window or an inner wall to remove it. Taking a wall away joins two rooms."}[b.tool], {}, 14, Ui.SOFT))
 			shelf.custom_minimum_size.y = 40
@@ -488,7 +514,7 @@ static func _bill(app: App, w: Dictionary) -> Control:
 	elif b.bill.lines.is_empty():
 		rows.append(Ui.soft("Nothing is changed yet. You pay when you order the work, and not before.", {}, 13))
 	var after := Campus.measure(b.draft) if b.dirty() and b.draft.items.size() < 400 else {}
-	if app.world.place != 0:
+	if not _office(app):
 		var now: Dictionary = Centre.find(w, app.world.place).fx
 		var then := after if after else (Campus.measure(b.draft) if b.dirty() else now)
 		rows.append(_line("Room for graphics cards", "%s → %s" % [T.num(Centre.powered(now) * Build.RACK_CARDS), T.num(Centre.powered(then) * Build.RACK_CARDS)] if b.dirty() else T.num(Centre.powered(now) * Build.RACK_CARDS)))
@@ -496,11 +522,12 @@ static func _bill(app: App, w: Dictionary) -> Control:
 		rows.append_array(_supplies(w, then, app.world.place, true))
 		rows.append_array(_plants(now, then))
 	elif after:
-		rows.append(_line("Workstations", "%d → %d" % [int(w.infra.desks), after.desks + int(b.draft.away.desks)]))
-		rows.append(_line("Comfort at the desks", "%s → %s" % [T.dec(w.campus.fx.comfort, 0), T.dec(after.comfort, 0)]))
+		var was: Dictionary = w.campus.fx if app.world.place == 0 else Centre.find(w, app.world.place).fx
+		rows.append(_line("Workstations", "%d → %d" % [int(w.infra.desks) if app.world.place == 0 else int(was.desks), after.desks + int(b.draft.get("away", {}).get("desks", 0))]))
+		rows.append(_line("Comfort at the desks", "%s → %s" % [T.dec(was.comfort, 0), T.dec(after.comfort, 0)]))
 		if after.halls:
-			rows.append_array(_supplies(w, after, 0))
-		rows.append_array(_plants(w.campus.fx, after))
+			rows.append_array(_supplies(w, after, 0) if app.world.place == 0 else [])
+		rows.append_array(_plants(was, after))
 	if b.bill.lines:
 		rows.append(Ui.rule())
 	for l in b.bill.lines:
@@ -551,8 +578,97 @@ static func _picked(app: App, w: Dictionary) -> Array:
 				return [Ui.strong("{room}, {n} m²", {"room": Campus.label(b.draft, r), "n": r.cells.size()}, 14),
 					Ui.field("Kind of room", Ui.pick(kinds, r.kind, func(k): b.change(func(c): return Campus.set_kind(c, id, k, int(w.co.stage))))),
 					Ui.field("Name", Ui.entry(r.name, func(s): b.rename(id, s), "From its use")),
+					Ui.field("Colour of the walls", _swatches(r.get("paint", ""), func(k): b.change(func(c): return Style.paint(c, id, k)))),
+					Ui.field("What is on the floor", Ui.pick(Style.TILES, r.get("tiles", ""), func(k): b.change(func(c): return Style.lay(c, id, k)))),
 					Ui.row([Ui.button("Save as blueprint", func():
 						var name: String = Campus.label(b.draft, Campus.room(b.draft, id))
-						b.change(func(c): c.blueprints.append(Campus.copy_room(c, id, name)); return "")
+						b.keep(Campus.copy_room(b.draft, id, name))
 						Game.said.emit(T.t("The blueprint is saved."), false)), Ui.button("Demolish", b.remove_chosen, "danger")], 8)]
 	return []
+
+## Plans travel as a line of text: out through the clipboard, and in again.
+static func _trade(app: App, b: Builder) -> Control:
+	var many: int = b.draft.blueprints.size()
+	var out := Ui.col([Ui.button("Take over a friend's plan", func(): _bring(app, b), "main"), Ui.button("This whole floor as a plan", func():
+		var p := Share.floor_print(b.draft, app.world.level, T.t("Floor of {company}", {"company": Game.w.co.name}))
+		if p.is_empty():
+			Game.said.emit(T.t("There is nothing on this floor that could be copied."), true)
+			return
+		b.keep(p)
+		Game.said.emit(T.t("The blueprint is saved."), false)
+		app.redraw())], 6)
+	if many:
+		var names := {}
+		for i in many:
+			names[i] = b.draft.blueprints[i].name
+		var f: Dictionary = app.ui_state.get_or_add("trade", {"n": many - 1})
+		f.n = clampi(int(f.n), 0, many - 1)
+		out.add_child(Ui.row([Ui.grow(Ui.pick(names, int(f.n), func(k): f.n = k)), Ui.button("Copy its code", func():
+			DisplayServer.clipboard_set(Share.pack(b.draft.blueprints[int(f.n)]))
+			Game.said.emit(T.t("The code is in the clipboard. Send it to a friend."), false))], 6))
+	out.custom_minimum_size.x = 330
+	return out
+
+static func _bring(app: App, b: Builder) -> void:
+	var f := {"code": DisplayServer.clipboard_get() if DisplayServer.clipboard_get().strip_edges().begins_with(Share.HEAD) else ""}
+	app.dialog("A friend's plan", func(a: App, box: VBoxContainer):
+		var got := Share.unpack(f.code) if f.code != "" else {"error": "", "print": {}}
+		box.add_child(Ui.para("Paste the code you were sent. It begins with {head}.", {"head": Share.HEAD}))
+		box.add_child(Ui.entry(f.code, func(s): f.code = s; a.redraw_dialog(), Share.HEAD + "…"))
+		if got.error != "":
+			box.add_child(Ui.para(got.error, {}, 14, Ui.BAD))
+		elif got.print:
+			var p: Dictionary = got.print
+			box.add_child(Ui.row([Ui.grow(Ui.col([Ui.strong(p.name), Ui.soft("{w} × {d} m, {n} rooms, {k} pieces", {"w": p.size[0], "d": p.size[1], "n": Campus.parts_of(p).size(), "k": Campus.parts_of(p).reduce(func(s, x): return s + x.items.size(), 0)})], 0)), Ui.text(T.money(b.print_price(p)), {}, 15, Ui.SOFT), Ui.button("Take it over", func():
+				b.keep(p)
+				a.ui_state["prints"] = "own"
+				a.close_dialog()
+				Game.said.emit(T.t("The blueprint is saved."), false)
+				a.redraw(), "main")], 12)), 620.0)
+
+## Colours to choose from; the first one is the usual one.
+static func _swatches(now: String, take: Callable) -> Control:
+	var out := []
+	for k in Style.PAINTS:
+		var x := Button.new()
+		x.custom_minimum_size = Vector2(22, 22)
+		x.tooltip_text = T.t("As usual") if k == "" else ""
+		x.pressed.connect(func(): take.call(k))
+		x.draw.connect(func():
+			var r := Rect2(Vector2(2, 2), x.size - Vector2(4, 4))
+			x.draw_rect(r, Color(k) if k != "" else Ui.RAISED)
+			if k == "":
+				x.draw_line(r.position, r.end, Ui.SOFT, 1.5, true)
+			if k == now:
+				x.draw_rect(r.grow(1.5), Ui.ACCENT, false, 2.0))
+		for q in ["normal", "hover", "pressed", "focus"]:
+			x.add_theme_stylebox_override(q, StyleBoxEmpty.new())
+		out.append(x)
+	return Ui.flow(out, 2)
+
+static func _paint_look(c: Control, box: Rect2, part: String, k: String) -> void:
+	var r := box.grow(-8)
+	var wall: Color = Color(Style.WALLS[k].color) if part == "wall" and Style.WALLS[k].color != "" else Color(Game.w.co.color)
+	match part:
+		"wall":
+			c.draw_rect(r, wall)
+			for y in range(0, int(r.size.y), 9):
+				c.draw_line(r.position + Vector2(0, y), r.position + Vector2(r.size.x, y), wall.darkened(0.28), 1.0)
+				for x in range((y / 9 % 2) * 11, int(r.size.x), 22):
+					c.draw_line(r.position + Vector2(x, y), r.position + Vector2(x, minf(y + 9, r.size.y)), wall.darkened(0.28), 1.0)
+		"roof":
+			c.draw_rect(r, {"plain": Color("868b90"), "white": Color("d9dcdd"), "lawn": Color("5c8443"), "deck": Color("9c7350")}[k])
+			for i in 9:
+				var p := r.position + Vector2(absi(hash([k, i])) % int(r.size.x - 12) + 6, absi(hash([i, k])) % int(r.size.y - 12) + 6)
+				if k == "lawn": c.draw_circle(p, 4.0 + i % 3, Color("7db35f") if i % 3 else Color("e0526a"))
+				if k == "deck" and i < 4: c.draw_circle(p, 7.0, [Ui.ACCENT, Color("f0ece2")][i % 2])
+		"sign":
+			if k == "none":
+				c.draw_line(r.position + r.size * 0.3, r.position + r.size * 0.7, Ui.SOFT, 2.0, true)
+				return
+			var bar := Rect2(r.position + Vector2(0, r.size.y * (0.45 if k == "board" else 0.1)), Vector2(r.size.x, r.size.y * 0.38))
+			if k == "light": c.draw_rect(bar.grow(5), Color(wall, 0.35))
+			c.draw_rect(bar, Color("242b34"))
+			c.draw_circle(bar.position + Vector2(bar.size.y * 0.5, bar.size.y * 0.5), bar.size.y * 0.3, wall)
+			c.draw_rect(Rect2(bar.position + Vector2(bar.size.y, bar.size.y * 0.38), Vector2(bar.size.x - bar.size.y * 1.3, bar.size.y * 0.24)), Color.WHITE)
+			c.draw_rect(Rect2(r.position + Vector2(r.size.x * 0.12, r.size.y * 0.5), Vector2(r.size.x * 0.76, r.size.y * 0.5)) if k != "board" else Rect2(bar.position + Vector2(8, bar.size.y), Vector2(4, r.size.y * 0.17)), Color("77808f"))

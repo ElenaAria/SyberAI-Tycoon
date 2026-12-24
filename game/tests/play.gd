@@ -24,7 +24,10 @@ func ok(cond: bool, what: String) -> void:
 func _ready() -> void:
 	_options()
 	await _founded()
-	await _play()
+	if "--newest" in OS.get_cmdline_user_args():
+		await _newest()
+	else:
+		await _play()
 
 func _options() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -371,6 +374,9 @@ func _business() -> void:
 	if w.rnd.active == "":
 		w.rnd.active = C.TOPICS.keys().filter(func(k): return Rnd.available(w, k))[0]
 	World.tick(w)
+	w.crisis.open = {}
+	Game.changed.emit()
+	await _frames(20)
 	await _click("Task board")
 	await _click("The best three")
 	ok(w.staff.filter(func(e): return e.has("task")).size() == 3, "three people have a task")
@@ -553,6 +559,8 @@ func _pass(done: Callable) -> void:
 		for o in Game.w.outages:
 			if o.state == "open": Hosting.fix(Game.w, int(o.id), "cloud")
 		World.tick(Game.w)
+		Game.w.crisis.open = {} # decisions have a test of their own
+		Game.w.arena.told = 0
 	Game.act("")
 	await _frames(3)
 
@@ -604,7 +612,7 @@ func _begins(text: String) -> String:
 	return ""
 
 func _type(index: int, text: String) -> void:
-	var fields := _all(_root(), []).filter(func(n): return n is LineEdit)
+	var fields := _all(_root(), []).filter(func(n): return n is LineEdit and n.name != "Search")
 	fields[index].grab_focus()
 	await _frames(1)
 	for ch in text:
@@ -615,10 +623,237 @@ func _type(index: int, text: String) -> void:
 		get_viewport().push_input(e)
 	await _frames(2)
 
-func _key(code: Key) -> void:
+func _letter(ch: String) -> void:
+	var e := InputEventKey.new()
+	e.pressed = true
+	e.unicode = ch.unicode_at(0)
+	e.keycode = KEY_NONE
+	get_viewport().push_input(e)
+	await _frames(1)
+
+func _key(code: Key, ctrl := false) -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
+		e.ctrl_pressed = ctrl
 		e.keycode = code
 		e.physical_keycode = code
 		e.pressed = down
 		get_viewport().push_input(e)
+
+## What came with version 0.12, all with the mouse: the founder, life in the office, robots, the arena,
+## patents, laws, offices abroad, a talk with a model, the race, photographs and plans from friends.
+func _newest() -> void:
+	var w := Game.w
+	w.co.stage = 4
+	w.co.reputation = 75.0
+	w.fin.cash += 9e8
+	w.fin.paid_in += 9e8
+	for d in w.depts:
+		w.depts[d].open = true
+	for r in ["scientist", "scientist", "scientist", "scientist", "scientist", "scientist", "ml_engineer", "ml_engineer", "infra_engineer", "marketer"]:
+		w.staff.append(Staff.make_person(w, r, 3))
+	Staff.recount(w)
+	for k in ["tokenizers", "finetune"]:
+		if not w.rnd.done.has(k): w.rnd.done.append(k)
+	ok(Models.begin(w, _plan(w)) == "", "a model is trained")
+	for i in 500:
+		World.tick(w)
+		if w.models: break
+	w.day += 1400 # four years later
+	w.nation.vote += 1400
+	w.nation.next += 1400
+	w.arena.next += 1400
+	World.tick(w)
+	w.crisis.open = {}
+	w.crisis["last"] = int(w.day)
+	Game.changed.emit()
+	await _frames(20)
+	# the menu: a search, a page that is kept at the top, and one that comes later
+	_key(KEY_K, true)
+	await _frames(2)
+	ok(get_viewport().gui_get_focus_owner() == app.menu.search, "Ctrl+K goes to the search")
+	for ch in "loan":
+		await _letter(ch)
+	ok(app.menu._found.get_child_count() == 1 and app.menu._found.get_child(0).text == "Finance", "another word for the page finds it")
+	await _shot("play-n0")
+	_key(KEY_ENTER)
+	await _frames(4)
+	ok(app.screen == "finance" and app.menu.search.text == "", "Enter opens it")
+	app.menu.star("finance")
+	await _frames(2)
+	ok(app.menu._list.get_child(1).text == "Finance", "a favourite stands at the top")
+	app.menu.star("finance")
+	await _click("Hiring")
+	# you
+	await _click("You")
+	var was := Founder.points(w)
+	await _click("Learn it")
+	ok(was > 0 and Founder.points(w) == was - 1, "the founder learns something")
+	await _click("Change your looks")
+	await _click("Surprise me")
+	await _click("Surprise me")
+	await _click("That's me")
+	ok(Look.CUSTOM <= int(Founder.person(w).look), "and has a face of their own")
+	await _shot("play-n1")
+	# life
+	await _click("Life in the office")
+	for n in _all(app, []):
+		if n is CheckButton or n is CheckBox:
+			await _at(n.get_global_rect().get_center())
+			break
+	ok(Life.of(w).perks.size() == 1, "lunch is free from now on")
+	await _type(0, "Paws")
+	await _click("Hiring")
+	await _click("Life in the office")
+	ok(_all(_root(), []).filter(func(n): return n is LineEdit and n.name != "Search")[0].text.ends_with("Paws"), "the cat's name is still in its field after a look at another page")
+	await _click(_begins("Take it in"))
+	ok(Life.of(w).cat.get("name", "").ends_with("Paws"), "the cat moves in: %s" % Life.of(w).cat.get("name", ""))
+	await _click("Stroke it")
+	await _shot("play-n2")
+	# robots
+	await _click("Robots")
+	await _type(0, " Two")
+	await _click("Finance")
+	await _click("Robots")
+	var name: String = _all(_root(), []).filter(func(n): return n is LineEdit and n.name != "Search")[0].text
+	ok(name.contains("Two"), "the robot's name waits as well: '%s'" % name)
+	await _click(_begins("Begin ("))
+	ok(Robots.of(w).project.get("name", "") == name.strip_edges(), "a robot is being built")
+	await _shot("play-n3")
+	# the arena
+	await _click("The arena")
+	await _click(_begins("Take part ("))
+	ok(int(Arena.of(w).model) > 0, "the model is entered")
+	# patents
+	w.rnd.done_days["finetune"] = int(w.day)
+	await _click("Competitors")
+	await _click("Patents and alliances")
+	await _click(_begins("Apply ("))
+	ok(Pacts.of(w).mine.size() == 1, "an invention is at the patent office: %d, %d could be" % [Pacts.of(w).mine.size(), Pacts.able(w).size()])
+	await _shot("play-n3b")
+	# laws
+	Nation._bill(w)
+	await _click("State and laws")
+	await _click(_begins("Argue for it"))
+	ok(int(w.nation.bill.get("pushed", 1)) >= 0 and not w.nation.bill.is_empty(), "parliament heard us")
+	await _shot("play-n4")
+	# a talk
+	await _click("Model registry")
+	await _click(Models.full_name(w.models[0]))
+	await _click("Talk to it")
+	await _click("Who are you?")
+	await _frames(240) # it is typing
+	await _click("A good answer")
+	ok(int(w.talk.rated) == 1, "an answer is judged")
+	await _shot("play-n5")
+	# abroad
+	w.infra.regions = [w.co.region, C.REGIONS.keys().filter(func(k): return k != w.co.region)[0]]
+	Game.changed.emit()
+	await _click("Offices and regions")
+	await _click(_begins("Build ("))
+	ok(w.branches.size() == 1, "an office abroad is being built")
+	# the race
+	w.race.open = int(w.day)
+	await _click("Progress")
+	await _click("The last race")
+	await _click(_begins("Begin the great project"))
+	ok(Race.running(w), "the great project begins")
+	await _click("Our story")
+	await _shot("play-n6")
+	# plans
+	w.crisis.open = {}
+	await _click("Building")
+	await _click("Build")
+	await _click("Blueprints")
+	await _click("Your own, and from friends")
+	await _click("This whole floor as a plan")
+	ok(app.world.builder.draft.blueprints.size() == 1, "the floor is a plan now")
+	var clip := DisplayServer.clipboard_get()
+	await _click("Copy its code")
+	ok(DisplayServer.clipboard_get().begins_with(Share.HEAD), "its code can be sent")
+	await _click("Take over a friend's plan")
+	await _shot("play-n7")
+	await _click("Take it over")
+	ok(app.world.builder.draft.blueprints.size() == 2 and app._overlay == null, "and taken over by somebody else")
+	DisplayServer.clipboard_set(clip) # whatever was there before
+	app.leave_building()
+	await _frames(4)
+	ok(app._overlay == null and w.campus.blueprints.size() == 2, "both plans are kept, although nothing was built")
+	ok(not app.world.builder.on, "the builder is closed")
+	# the look of the building
+	await _click("Build")
+	await _click("Looks")
+	await _card("Red brick")
+	await _click("Roof")
+	await _card("Roof garden")
+	await _click("Sign")
+	await _card("A board beside the path")
+	await _shot("play-n7c")
+	ok(app.world.builder.draft.style.wall == "brick" and app.world.builder.draft.style.roof == "lawn", "walls and roof are chosen")
+	await _click("Order the work")
+	ok(w.campus.get("style", {}).get("sign", "") == "board" and not app.world.builder.on, "and paid")
+	# hackers and spies
+	await _click("Hackers and spies")
+	for n in _all(app, []):
+		if n is CheckButton or n is CheckBox:
+			await _at(n.get_global_rect().get_center())
+			break
+	ok(Guard.of(w).on.size() == 1, "two keys for every door")
+	for e in w.staff: e.hired = 200
+	Guard.infect(w)
+	w.guard.mole.known = true
+	Game.changed.emit()
+	await _frames(20)
+	await _click("Cross out")
+	ok(w.guard.mole.list.any(func(x): return x.out), "a suspect is crossed out")
+	await _click(_begins("Ask everybody"))
+	ok(not w.guard.mole.search.is_empty(), "a search begins")
+	await _shot("play-n7d")
+	w.guard.mole = {}
+	# former colleagues
+	var gone: Dictionary = w.staff[-1]
+	gone.hired = 100
+	Staff._leave(w, gone)
+	Alumni.all(w)[-1].wants = true
+	Game.changed.emit()
+	await _click("Hiring")
+	await _click("Former colleagues")
+	await _click(_begins("Ask them back"))
+	ok(w.alumni.is_empty() or w.alumni[-1].has("asked") or app.screen == "former", "somebody is asked back: %d left" % w.alumni.size())
+	await _shot("play-n7e")
+	# photographs
+	Album.monthly(w)
+	w.album.append(w.album[-1].duplicate())
+	var day := int(w.day)
+	_key(KEY_F)
+	await _frames(20)
+	ok(app.photo != null and not app._page.visible, "F takes the camera out")
+	await _click("Roof")
+	ok(app.world.on_roof(), "the roof is on")
+	await _shot("play-n8")
+	await _click("Watch it grow")
+	ok(app.photo.playing(), "the film begins")
+	for i in 900:
+		await _frames(1)
+		if not app.photo.playing(): break
+	ok(not app.photo.playing(), "and ends")
+	_key(KEY_ESCAPE)
+	await _frames(10)
+	ok(app.photo == null and app._page.visible and int(w.day) == day, "Esc puts it away, and no day has passed")
+	ok(World.validate(w) == "", "everything is whole: " + World.validate(w))
+	await _shot("play-n9")
+	# leaving the game in the middle of building work
+	await _click("Build")
+	ok(app.world.builder.on, "the builder is open")
+	await _click("Leave")
+	ok(not Game.running() and not app.world.builder.on, "the game can be left from there")
+	await _click("Continue: Kestane AI")
+	ok(Game.running() and World.validate(Game.w) == "", "and goes on")
+	print("  real mouse: %d events kept out, %d of them in the middle of a click" % [strangers, broken])
+	print("every step worked" if failed == 0 else "%d steps failed" % failed)
+	get_tree().quit(1 if failed else 0)
+
+func _plan(w: Dictionary) -> Dictionary:
+	var d := Models.design(w)
+	d.name = "Kivi"
+	return d

@@ -40,7 +40,7 @@ const FLOORS := [2, 2, 3, 4, 5, 6] # how many floors a building may have, by com
 const SITE_LAND_M2 := 45.0 # beside a data centre
 const LAND_M2 := [60.0, 70.0, 80.0, 90.0, 100.0]
 
-const GROUPS := {"work": "Office", "meet": "Meeting", "rest": "Break", "tech": "Technology", "cool": "Cooling", "energy": "Energy", "decor": "Decoration", "way": "Floors", "dc": "Data centre"}
+const GROUPS := {"work": "Office", "meet": "Meeting", "rest": "Break", "tech": "Technology", "cool": "Cooling", "energy": "Energy", "decor": "Decoration", "garden": "Garden", "way": "Floors", "dc": "Data centre"}
 ## size: cells across and deep, seen from the front; solid: rows that block the way, from the back (0: all of them);
 ## seats: [x, z, turn, pose] in metres from the back left corner; turn 0 looks at the front, 2 at the back.
 const ITEMS := {
@@ -92,6 +92,8 @@ const ITEMS := {
 	"mill": {"name": "Small wind turbine", "group": "energy", "size": [3, 3], "solid": 0, "price": 36000.0, "stage": 1, "year": 2003.0, "out": true, "wind": 15.0, "text": "15 kW when the wind blows, also at night."},
 	"mill_2": {"name": "Wind turbine", "group": "energy", "size": [6, 6], "solid": 0, "price": 1150000.0, "at": "site", "stage": 3, "year": 2005.0, "out": true, "wind": 900.0, "text": "900 kW when the wind blows. You see it from far away."},
 	"reactor": {"name": "Small reactor", "group": "energy", "size": [12, 8], "solid": 0, "price": 235000000.0, "at": "site", "stage": 4, "year": 2031.0, "topic": "reactors", "out": true, "steady": 50000.0, "text": "50 megawatts, day and night, without smoke. Takes years of research and a great deal of money."},
+	"fusion": {"name": "Fusion power station", "group": "energy", "size": [16, 12], "solid": 0, "price": 1650000000.0, "at": "site", "stage": 4, "year": 2042.0, "topic": "fusion", "out": true, "steady": 400000.0, "text": "400 megawatts from a glass of water. The ring glows when it runs."},
+	"quantum": {"name": "Quantum computer", "group": "tech", "size": [2, 2], "solid": 0, "price": 46000000.0, "rooms": ["server", "lab"], "stage": 4, "year": 2037.0, "topic": "quantum", "qubits": 1, "text": "Research goes 6% faster and trainings need 4% less computing with each of the first four. Please don't knock on it."},
 	"gas": {"name": "Gas fire suppression", "group": "tech", "size": [1, 1], "solid": 0, "price": 7200.0, "rooms": ["server", "power", "store"], "stage": 1, "suppress": 1, "text": "Puts out a fire in a server room before it spreads. Hot rooms can burn."},
 	"schooldesk": {"name": "Course table", "group": "meet", "size": [3, 2], "solid": 1, "price": 1900.0, "rooms": ["class"], "stage": 1, "school": 3, "seats": [[0.7, 1.35, 2, "type"], [1.5, 1.35, 2, "type"], [2.3, 1.35, 2, "type"]], "text": "Three people learn here at the same time."},
 	"lectern": {"name": "Lecture screen", "group": "meet", "size": [3, 1], "solid": 0, "walk": true, "wall": true, "price": 4200.0, "rooms": ["class", "meeting"], "stage": 1, "teach": 1, "text": "Whoever knows something shows it to the others: courses take less time."},
@@ -99,7 +101,18 @@ const ITEMS := {
 	"pingpong": {"name": "Table tennis", "group": "rest", "size": [4, 3], "solid": 0, "price": 900.0, "rest": 3.5, "rooms": ["gym", "break", "hall"], "seats": [[0.4, 1.5, 3, "stand"], [3.6, 1.5, 1, "stand"]], "ring": true, "text": "The research team has won eleven times in a row."},
 	"arcade": {"name": "Arcade machine", "group": "rest", "size": [1, 1], "solid": 0, "price": 1700.0, "rest": 2.2, "rooms": ["break", "gym", "hall"], "seats": [[0.5, 1.4, 2, "stand"]], "text": "Only until the build is finished."},
 	"aquarium": {"name": "Aquarium", "group": "decor", "size": [2, 1], "solid": 0, "price": 2400.0, "comfort": 4.0, "text": "Nobody was ever in a hurry in front of it."},
-	"garden": {"name": "Garden bench", "group": "decor", "size": [2, 2], "solid": 0, "price": 780.0, "out": true, "green": 2.0, "text": "A bench under a small tree. Breaks outside are the best ones."},
+	"garden": {"name": "Garden bench", "group": "garden", "looks": 0.6, "size": [2, 2], "solid": 0, "price": 780.0, "out": true, "green": 2.0, "text": "A bench under a small tree. Breaks outside are the best ones."},
+	"y_tree": {"name": "Tree", "group": "garden", "size": [2, 2], "solid": 0, "price": 420.0, "out": true, "looks": 0.8, "green": 0.6, "text": "It was there before the company, or will look like it in ten years."},
+	"y_hedge": {"name": "Hedge", "group": "garden", "size": [3, 1], "solid": 0, "price": 160.0, "out": true, "roof": true, "looks": 0.4, "text": "Good neighbours have one. Good friends have a hole in it."},
+	"y_bed": {"name": "Flower bed", "group": "garden", "size": [2, 1], "solid": 0, "price": 130.0, "out": true, "roof": true, "looks": 0.6, "text": "Somebody waters it every morning. Nobody knows who."},
+	"y_lamp": {"name": "Garden lamp", "group": "garden", "size": [1, 1], "solid": 0, "price": 240.0, "out": true, "roof": true, "looks": 0.4, "text": "For those who leave when it is dark."},
+	"y_flag": {"name": "Flag", "group": "garden", "size": [1, 1], "solid": 0, "price": 600.0, "out": true, "looks": 0.7, "text": "Visible from the motorway, on good days."},
+	"y_bikes": {"name": "Bicycle stand", "group": "garden", "size": [3, 2], "solid": 0, "price": 540.0, "out": true, "looks": 0.4, "green": 0.8, "text": "Three bicycles always stand there. One of them since the first day."},
+	"y_car": {"name": "Parking space", "group": "garden", "size": [3, 5], "solid": 0, "price": 1900.0, "out": true, "looks": 0.1, "green": 0.4, "text": "Whoever comes first may use it. It is always the same person."},
+	"y_grill": {"name": "Grill and table", "group": "garden", "size": [2, 2], "solid": 0, "price": 380.0, "out": true, "roof": true, "looks": 0.3, "green": 1.4, "text": "Fridays, from five o'clock. Somebody always burns the first one."},
+	"y_fountain": {"name": "Fountain", "group": "garden", "size": [4, 4], "solid": 0, "price": 14500.0, "stage": 1, "out": true, "looks": 3.0, "green": 1.0, "text": "People throw coins into it. The finance department counts them."},
+	"y_statue": {"name": "Statue of the founder", "group": "garden", "size": [2, 2], "solid": 0, "price": 26000.0, "stage": 2, "out": true, "looks": 1.6, "text": "Bronze, a little too tall, and pointing at the car park. You didn't order it. Officially."},
+	"y_art": {"name": "Sculpture", "group": "garden", "size": [3, 3], "solid": 0, "price": 58000.0, "stage": 2, "out": true, "looks": 3.4, "text": "Three rings that lean on each other. The artist says that it is about cooperation. Or about circles."},
 	"switch": {"name": "Core switch", "group": "dc", "size": [1, 1], "solid": 0, "price": 24000.0, "rooms": ["server", "noc"], "at": "site", "stage": 2, "net": 64, "text": "Links 32 dense racks. With too few, large training runs wait for data."},
 	"array": {"name": "Storage system", "group": "dc", "size": [2, 1], "solid": 0, "price": 27000.0, "rooms": ["server", "store"], "at": "site", "stage": 2, "tb": 500, "seats": [[1.0, 1.4, 2, "stand"]], "text": "500 TB for datasets and models."},
 	"plant": {"name": "Large plant", "group": "decor", "size": [1, 1], "solid": 0, "price": 140.0, "comfort": 2.0, "text": "Green helps."},

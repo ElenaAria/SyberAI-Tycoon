@@ -80,6 +80,13 @@ func refresh() -> void:
 			people[id].node.queue_free()
 			people.erase(id)
 
+## Somebody changed their looks.
+func forget(id: int) -> void:
+	if people.has(id):
+		_leave_seat(people[id])
+		people[id].node.queue_free()
+		people.erase(id)
+
 ## Another building comes into view: everybody here is somebody else.
 func clear() -> void:
 	for id in people:
@@ -96,7 +103,15 @@ func _add(e: Dictionary) -> void:
 	var hair := Color(HAIRS[r.randi() % 6])
 	r.randi() # the portrait's shirt; here it shows the department
 	var cut: int = [[0, 5], [1, 1], [2, 0], [1, 3], [4, 4]][r.randi() % 5][r.randi() % 2]
-	n.mesh = Kit.person(cut, r.randf() < 0.55)
+	var wide := r.randf() < 0.55
+	var extra := 0
+	if Look.own(int(e.look)): # put together by the player
+		var d := Look.unpack(int(e.look))
+		skin = Color(SKINS[d.skin])
+		hair = Color(HAIRS[d.hair])
+		cut = d.cut
+		extra = d.beard + (2 if d.glasses else 0)
+	n.mesh = Kit.person(cut, wide, extra)
 	n.set_instance_shader_parameter("skin", skin)
 	n.set_instance_shader_parameter("hair", hair)
 	n.set_instance_shader_parameter("shirt", Color(SHIRTS.get(e.dept, "7a8088")).lightened(r.randf() * 0.22).darkened(r.randf() * 0.18))
@@ -132,7 +147,11 @@ func _settle(p: Dictionary) -> void:
 	p.left = rng.randf_range(6.0, 40.0)
 
 func _present(p: Dictionary) -> bool:
-	return p.staff.learning.is_empty() and hour >= p.from and hour < p.until
+	if not p.staff.learning.is_empty() or Life.at_home(world, p.staff) or (p.staff.role == "ceo" and Founder.drive(world) < 0.1):
+		return false
+	if world.get("life", {}).get("night", false) and p.staff.dept in ["infra", "support", "security"] and p.id % 3 == 0: # the night shift
+		return hour >= 19.0 or hour < 6.5
+	return hour >= p.from and hour < p.until
 
 func _leave_seat(p: Dictionary) -> void:
 	if p.seat:
@@ -186,7 +205,8 @@ func _to_job(p: Dictionary) -> bool:
 	return false
 
 func _to_desk(p: Dictionary) -> bool:
-	if place != 0: # a technician's work is everywhere in the building
+	var branch: bool = Abroad.is_branch(world, place)
+	if place != 0 and not branch: # a technician's work is everywhere in the building
 		var kinds := DUTY.keys().filter(func(k): return _kinds.has(k))
 		if _kinds.has("console"):
 			kinds.append_array(["console", "console"]) # somebody always watches
@@ -202,7 +222,7 @@ func _to_desk(p: Dictionary) -> bool:
 				if int(seats[q].taken) == 0 and _take(p, it, q, DUTY[kind][0], DUTY[kind][1] * rng.randf_range(0.7, 1.6)):
 					return true
 		return false
-	var i := Campus.desk_of(world.campus, p.id)
+	var i := Campus.desk_of(world.campus if not branch else Centre.find(world, place).plan, p.id)
 	if i.is_empty() or not _seats.has(int(i.id)):
 		return false
 	return _take(p, i, 0, "work", rng.randf_range(35.0, 95.0))
