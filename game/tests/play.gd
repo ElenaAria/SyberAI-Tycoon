@@ -24,7 +24,9 @@ func ok(cond: bool, what: String) -> void:
 func _ready() -> void:
 	_options()
 	await _founded()
-	if "--newest" in OS.get_cmdline_user_args():
+	if "--fresh" in OS.get_cmdline_user_args():
+		await _fresh()
+	elif "--newest" in OS.get_cmdline_user_args():
 		await _newest()
 	else:
 		await _play()
@@ -377,12 +379,6 @@ func _business() -> void:
 	w.crisis.open = {}
 	Game.changed.emit()
 	await _frames(20)
-	await _click("Task board")
-	await _click("The best three")
-	ok(w.staff.filter(func(e): return e.has("task")).size() == 3, "three people have a task")
-	await _shot("play-b1")
-	await _click("Back to their departments")
-	ok(w.staff.filter(func(e): return e.has("task")).is_empty(), "and are called back")
 	await _click("Marketing")
 	await _click("Start the campaign")
 	ok(Promo.of(w).ads.size() == 1, "a campaign runs")
@@ -392,7 +388,13 @@ func _business() -> void:
 		World.tick(w)
 	w.crisis.open = {}
 	await _frames(40)
-	ok(app._overlay != null and Promo.of(w).shows.size() == 1, "the next morning tells how it went")
+	ok(app.podium != null and not Promo.of(w).stage.is_empty(), "on the evening the stage is ours")
+	for k in Promo.ORDER.size():
+		await _click(Promo.ways(w)[Promo.safe(w)].name)
+		if k == 1: await _shot("play-stage")
+		await _click("Go on" if k < Promo.ORDER.size() - 1 else "Leave the stage")
+	await _frames(40)
+	ok(app.podium == null and app._overlay != null and Promo.of(w).shows.size() == 1, "the next morning tells how it went")
 	await _shot("play-b2")
 	await _click("Got it")
 	ok(app._overlay == null, "and is closed")
@@ -421,10 +423,15 @@ func _business() -> void:
 	await _shot("play-b4")
 	await _click("Tea, soup and a doctor")
 	ok(Crisis.of(w).open.is_empty() and app._overlay == null, "it is taken")
-	await _click("Money and control")
-	ok(not app._nav.finance.is_visible_in_tree(), "a group of the menu folds up")
-	await _click("Money and control")
-	ok(app._nav.finance.is_visible_in_tree(), "and opens again")
+	await _group("Money")
+	ok(app.menu.sheet != null and app.menu.way("finance").is_visible_in_tree(), "a group opens its pages")
+	await _shot("play-menu")
+	await _group("Money")
+	ok(app.menu.sheet == null, "and closes them")
+	await _group("Team")
+	_key(KEY_ESCAPE)
+	await _frames(3)
+	ok(app.menu.sheet == null, "so does Escape")
 	for k in keep: w[k] = keep[k]
 	Era.use(w)
 	Game.act(Game.save())
@@ -582,7 +589,7 @@ func _all(n: Node, out: Array) -> Array:
 	return out
 
 func _root() -> Node:
-	return app._overlay if app._overlay != null else app
+	return app.podium if app.podium != null else (app._overlay if app._overlay != null else app)
 
 func _click(text: String) -> void:
 	for n in _all(_root(), []):
@@ -595,6 +602,14 @@ func _click(text: String) -> void:
 				await _click(text)
 				return
 			var at: Vector2 = n.get_global_rect().get_center()
+			if s and not s.get_global_rect().grow(1.0).has_point(at): # the list grew in the meantime
+				print("  not in view yet: %s at %s, list %s, scrolled %d of %d" % [text, at, s.get_global_rect(), s.scroll_vertical, int(s.get_v_scroll_bar().max_value - s.get_v_scroll_bar().page)])
+				s.ensure_control_visible(n)
+				await _frames(3)
+				if not is_instance_valid(n):
+					await _click(text)
+					return
+				at = n.get_global_rect().get_center()
 			for t in app._toasts.get_children(): # messages may cover the button: they are dismissed first
 				t.free()
 			await _mouse(at) # through the system, like every real click
@@ -602,7 +617,23 @@ func _click(text: String) -> void:
 			await _mouse(at, false)
 			await _frames(3)
 			return
+	for g in App.NAV: # a page that isn't in view: first its group
+		for it in g[1]:
+			if it[1] == text and app.menu != null and app.menu.sheet == null and app._overlay == null:
+				await _group(g[0])
+				if g[0] != "Building":
+					await _click(text)
+				return
 	ok(false, "no button to click: " + text)
+
+## Presses one of the groups in the bar.
+func _group(name_: String) -> void:
+	var at: Vector2 = app.menu._buttons[name_].get_global_rect().get_center()
+	for t in app._toasts.get_children(): t.free()
+	await _mouse(at)
+	await _mouse(at, true)
+	await _mouse(at, false)
+	await _frames(3)
 
 ## The whole text of the button in front that begins like this.
 func _begins(text: String) -> String:
@@ -671,17 +702,17 @@ func _newest() -> void:
 	# the menu: a search, a page that is kept at the top, and one that comes later
 	_key(KEY_K, true)
 	await _frames(2)
-	ok(get_viewport().gui_get_focus_owner() == app.menu.search, "Ctrl+K goes to the search")
+	ok(app.finder != null and get_viewport().gui_get_focus_owner() == app.finder.search, "Ctrl+K goes to the search")
 	for ch in "loan":
 		await _letter(ch)
-	ok(app.menu._found.get_child_count() == 1 and app.menu._found.get_child(0).text == "Finance", "another word for the page finds it")
+	ok(app.finder.found.get_child_count() == 1 and app.finder.found.get_child(0).text == "Finance", "another word for the page finds it")
 	await _shot("play-n0")
 	_key(KEY_ENTER)
 	await _frames(4)
-	ok(app.screen == "finance" and app.menu.search.text == "", "Enter opens it")
+	ok(app.screen == "finance" and app.finder == null, "Enter opens it")
 	app.menu.star("finance")
 	await _frames(2)
-	ok(app.menu._list.get_child(1).text == "Finance", "a favourite stands at the top")
+	ok(app.menu._row.get_child(-1).tooltip_text == "Finance", "a favourite stands in the bar")
 	app.menu.star("finance")
 	await _click("Hiring")
 	# you
@@ -857,3 +888,149 @@ func _plan(w: Dictionary) -> Dictionary:
 	var d := Models.design(w)
 	d.name = "Kivi"
 	return d
+
+## What came with version 0.15, with the mouse.
+func _fresh() -> void:
+	var w := Game.w
+	w.co.stage = 3
+	w.co.reputation = 60.0
+	w.fin.cash += 4e8
+	w.fin.paid_in += 4e8
+	w.cfg.events = 0.0
+	w.abode.purse = 3e6
+	for d in w.depts: w.depts[d].open = true
+	for r in ["scientist", "scientist", "scientist", "scientist", "ml_engineer", "ml_engineer", "infra_engineer", "marketer", "developer", "developer"]:
+		w.staff.append(Staff.make_person(w, r, 3))
+	Staff.recount(w)
+	for k in ["tokenizers", "finetune"]:
+		if not w.rnd.done.has(k): w.rnd.done.append(k)
+	ok(Models.begin(w, _plan(w)) == "", "a model is trained")
+	for i in 500:
+		World.tick(w)
+		if w.models: break
+	w.crisis.open = {}
+	Products.create(w, "Desk", "assistant" if C.PRODUCT_KINDS.has("assistant") else C.PRODUCT_KINDS.keys()[0], C.PRODUCT_KINDS[C.PRODUCT_KINDS.keys()[0]].segments[0], int(w.models[-1].id), "subscription", 20.0)
+	for i in 160:
+		World.tick(w)
+		if w.deployments and Products.live(w): break
+	w.crisis.open = {}
+	w.crisis["last"] = int(w.day)
+	Game.changed.emit()
+	await _frames(20)
+	# the character
+	app.go("persona")
+	await _frames(4)
+	await _click("Cat")
+	await _click("Big and round")
+	await _click("Cheeky")
+	var box: LineEdit = _all(app, []).filter(func(n): return n is LineEdit and n.placeholder_text == "Sybi")[0]
+	await _mouse(box.get_global_rect().get_center())
+	await _mouse(box.get_global_rect().get_center(), true)
+	await _mouse(box.get_global_rect().get_center(), false)
+	for ch in "Momo": await _letter(ch)
+	await _click("This is our character (%s)" % T.money(Persona.cost(w)))
+	ok(w.persona.on and w.persona.name == "Momo" and w.persona.shape == "cat" and w.persona.temper == "cheeky", "the models have a face: %s, %s" % [w.persona.name, w.persona.shape])
+	await _shot("fresh-face")
+	# the design of a product
+	if Products.live(w):
+		app.go("look", int(Products.live(w)[0].id))
+		await _frames(4)
+		await _click("Heart")
+		await _click("Large tiles")
+		await _click("Use this design (%s)" % T.money(Facade.cost(w)))
+		ok(Products.live(w)[0].get("look", {}).get("page", "") == "tiles", "a product got a new design")
+	# a visit
+	app.go("rival", w.rivals[0].id)
+	await _frames(4)
+	await _click("Visit them (%s)" % T.money(Visits.cost(w)))
+	await _frames(30)
+	ok(app.tour != null and app.world.guest.co.name == w.rivals[0].name, "we stand in front of their building")
+	await _click("Ask how many people work here")
+	ok("hall" in w.visits.now.seen, "a question was asked")
+	await _click("Praise the building")
+	var who: int = app.world.crowd.people.keys().filter(func(id): return app.world.crowd.people[id].here and app.world.crowd.floor_of(id) == app.world.level)[0]
+	app.world.rig.focus(app.world.crowd.people[who].node.position, 14.0)
+	await _frames(40)
+	var head: Vector2 = app.world.rig.camera.unproject_position(app.world.crowd.people[who].node.position + Vector3(0, 0.9, 0))
+	await _mouse(head)
+	await _mouse(head, true)
+	await _mouse(head, false)
+	await _frames(4)
+	ok(app.world.chosen.kind == "person", "a click finds somebody there")
+	await _click("Say hello")
+	ok(w.visits.now.met.size() == 1, "and we talk to them")
+	await _shot("fresh-tour")
+	await _click("Say goodbye")
+	await _frames(20)
+	ok(app.tour == null and app.world.guest.is_empty() and w.visits.now.is_empty() and app._overlay != null, "home again, with a report")
+	await _click("Close")
+	# the cupboard of cables
+	if w.deployments:
+		Hosting._fail(w, w.deployments[0])
+		app.go("hosting")
+		await _frames(4)
+		await _click("Repair it yourself")
+		await _frames(6)
+		var c: Patch = _all(app._overlay, []).filter(func(n): return n is Patch)[0]
+		var good := c.p.duplicate(true)
+		ok(FreshTests._solve(good), "it can be solved")
+		var aim: Array = FreshTests.answer
+		await _shot("fresh-cables")
+		for i in c.p.cells.size():
+			for k in 4:
+				if not is_instance_valid(c) or c.p.cells[i] == aim[i] or Cables.solved(c.p): break
+				var at: Vector2 = c.get_global_rect().position + c._origin() + (Vector2(i % int(c.p.w), i / int(c.p.w)) + Vector2(0.5, 0.5)) * Patch.CELL
+				await _mouse(at)
+				await _mouse(at, true)
+				await _mouse(at, false)
+		await _frames(110)
+		ok(w.outages[-1].state == "solved" and w.outages[-1].fix == "hand" and app._overlay == null, "the service runs again")
+	# at home
+	app.go("abode")
+	await _frames(4)
+	await _click("Move in (%s)" % T.money(Abode.value(w, 1) - Abode.worth(w)))
+	ok(int(w.abode.size) == 1, "we moved into a flat")
+	await _click("Furnish it")
+	await _frames(20)
+	ok(app.world.place == Abode.HERE and app.world.builder.on, "building mode at home")
+	var purse: float = w.abode.purse
+	app.world.builder.choose("item", "piano")
+	await _frames(10)
+	var spot := Vector3.ZERO
+	var m := Campus.map(app.world.builder.draft)
+	for r in app.world.builder.draft.rooms:
+		if r.kind != "living": continue
+		for cell in r.cells:
+			if spot == Vector3.ZERO and Campus.fits(app.world.builder.draft, m, "piano", cell.x, cell.z, 0, 0, 0) == "": spot = Vector3(cell.x + 1.0, 0, cell.z + 1.0)
+	var p2: Vector2 = app.world.rig.camera.unproject_position(spot)
+	await _mouse(p2)
+	await _mouse(p2, true)
+	await _mouse(p2, false)
+	await _frames(6)
+	await _shot("fresh-home")
+	await _click("Order the work")
+	await _frames(6)
+	ok(w.abode.plan.items.any(func(i): return i.kind == "piano") and w.abode.purse < purse, "a piano stands in the living room")
+	app.visit(0)
+	# the globe turns under the hand, and the paper opens
+	app.go("globe")
+	await _frames(20)
+	var g: Globe = app._held
+	var yaw := g.yaw
+	var mid := g.get_global_rect().get_center()
+	await _mouse(mid + Vector2(120, -60))
+	await _mouse(mid + Vector2(120, -60), true)
+	for i in 8: await _mouse(mid + Vector2(120 - i * 24, -60), null, true)
+	await _mouse(mid + Vector2(-60, -60), false)
+	ok(absf(g.yaw - yaw) > 0.15, "the globe turns under the hand: %.2f" % (g.yaw - yaw))
+	app.redraw()
+	await _frames(3)
+	ok(app._held == g, "and stays the same globe when the page is drawn again")
+	for i in 16: World.tick(w)
+	app.go("paper")
+	await _frames(6)
+	ok(app._held == null and w.gazette.issues.size() > 0, "the paper lies there")
+	if Gazette.STORIES[w.gazette.issues[0].pages[0].id].own and w.gazette.issues[0].pages[0].id != "cat":
+		await _click("Say thank you")
+		ok(w.gazette.issues[0].answer == "thank", "a letter to the editor")
+	await _shot("fresh-paper")

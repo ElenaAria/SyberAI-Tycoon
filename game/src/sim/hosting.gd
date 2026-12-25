@@ -112,6 +112,11 @@ static func needs(w: Dictionary) -> Dictionary:
 		out.by["tenants"] = {"need": rented, "want": rented}
 		out.need += rented
 		out.want += rented
+	var own := Crew.cu(w) # models that work for the company itself
+	if own > 0.0:
+		out.by["crew"] = {"need": own, "want": own}
+		out.need += own
+		out.want += own
 	return out
 
 static func outage(w: Dictionary, dep_id: int) -> Dictionary:
@@ -146,12 +151,13 @@ static func set_flag(w: Dictionary, id: int, key: String, on: bool) -> String:
 	return ""
 
 ## Answer time in simulated milliseconds.
-static func latency(w: Dictionary, d: Dictionary) -> float:
+## way: how far customers are from the machines, for whoever knows it already.
+static func latency(w: Dictionary, d: Dictionary, way := -1.0) -> float:
 	var m := Rnd.model(w, int(d.model))
 	if m.is_empty():
 		return 0.0
 	var crowded: float = 1.0 + 1.6 * pow(clampf(d.load, 0.0, 1.6), 3.0)
-	var far := Net.far(w) - (0.1 if w.infra.edge > 0.0 else 0.0) - (0.06 if d.get("cache", false) else 0.0)
+	var far := (Net.far(w) if way < 0.0 else way) - (0.1 if w.infra.edge > 0.0 else 0.0) - (0.06 if d.get("cache", false) else 0.0)
 	return 170.0 * pow(Models.serve_cost(m), 0.38) * Ai.SPEEDS[d.speed].wait * crowded * far
 
 static func month_cost(w: Dictionary) -> float:
@@ -170,15 +176,18 @@ static func daily(w: Dictionary) -> void:
 	var asks := needs(w)
 	var got: Dictionary = Infra.split(w).by
 	var care := Staff.eff(w, "infra")
+	var way := Net.far(w) # the same for all of them
+	var smooth := Net.smooth(w)
+	var steady := Infra.steady(w)
 	for d in w.deployments:
 		d.need = asks.by.get(d.id, {"need": 0.0}).need
 		d.got = got.get(d.id, 0.0)
 		# without a reserve the queue grows; an automatic service keeps a little free
-		d.load = 0.62 if d.need <= 0.0 else clampf(d.need / maxf(0.001, d.got) * (0.72 if d.mode == "auto" else 0.9) * Net.smooth(w), 0.05, 2.0)
+		d.load = 0.62 if d.need <= 0.0 else clampf(d.need / maxf(0.001, d.got) * (0.72 if d.mode == "auto" else 0.9) * smooth, 0.05, 2.0)
 		if d.get("burst", false):
 			Fin.post(w, "hosting", -burst_cost(w, d))
 			d.load = minf(d.load, 0.95)
-		d.latency = latency(w, d)
+		d.latency = latency(w, d, way)
 		var requests := 0.0
 		for p in w.products:
 			if p.stage == "live" and Products.uses(p, int(d.model)):
@@ -192,7 +201,7 @@ static func daily(w: Dictionary) -> void:
 				Progress.award(w, "uptime")
 			if requests > 0.0:
 				var strain: float = 1.0 + 2.5 * maxf(0.0, d.load - 0.95)
-				var risk: float = 0.0032 * (1.2 - 0.9 * care) * Ai.TIERS[d.tier].risk * strain * (1.0 - 0.6 * Infra.steady(w)) * w.cfg.events
+				var risk: float = 0.0032 * (1.2 - 0.9 * care) * Ai.TIERS[d.tier].risk * strain * (1.0 - 0.6 * steady) * w.cfg.events
 				if R.chance(w, risk):
 					_fail(w, d)
 		else:

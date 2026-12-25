@@ -36,6 +36,10 @@ static func available(w: Dictionary, id: String) -> bool:
 	var t: Dictionary = C.TOPICS[id]
 	return not w.rnd.done.has(id) and not Era.known(t) and int(t.stage) <= int(w.co.stage) and in_time(id) and missing(w, id).is_empty()
 
+## Is there anything the laboratory could begin today?
+static func choice(w: Dictionary) -> bool:
+	return C.TOPICS.keys().any(func(id): return not w.rnd.done.has(id) and available(w, id))
+
 ## How many topics there are for this company.
 static func count(w: Dictionary) -> int:
 	return C.TOPICS.keys().filter(func(id): return w.rnd.done.has(id) or not Era.known(C.TOPICS[id]) and (in_time(id) or C.TOPICS[id].get("year", 0.0) <= Era.LAST)).size()
@@ -66,7 +70,7 @@ static func lead_bonus(w: Dictionary) -> float:
 static func points_per_day(w: Dictionary, soon := false) -> float:
 	var need := compute_need(w)
 	var gear: float = 1.0 if need <= 0.0 else 0.7 + 0.3 * minf(1.0, Infra.split(w).research / need)
-	return ((Staff.could(w, "research") if soon else Staff.out(w, "research")) + Tasks.extra(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear * Pacts.study(w)
+	return ((Staff.could(w, "research") if soon else Staff.out(w, "research")) + Tasks.extra(w, "research")) * (1.0 + C.LAB.rp * int(w.infra.labs)) * (1.0 + effect(w, "rp")) * FUNDING[w.rnd.funding].pace * (1.0 + lead_bonus(w)) * gear * Pacts.study(w) * (1.0 + Commons.help(w) + Fund.minds(w))
 
 ## Experiments a month at today's pace.
 static func lab_month(w: Dictionary) -> float:

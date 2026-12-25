@@ -202,7 +202,7 @@ static func crew(w: Dictionary) -> Array:
 
 static func speed(w: Dictionary, e: Dictionary, place: int) -> float:
 	var there: bool = Centre.posted(w, e) == place
-	return e.skills.get("infrastructure", 20.0) / 50.0 * clampf(e.productivity, 0.4, 1.6) * (1.0 if there else 0.6) * (Ai.SITES[Centre.find(w, place).kind].get("reach", 1.0) if place != 0 else 1.0) * (1.0 + 0.08 * minf(5.0, fx_of(w, place).get("mend", 0)))
+	return e.skills.get("infrastructure", 20.0) / 50.0 * clampf(e.productivity, 0.4, 1.6) * (1.0 if there else 0.6) * (Ai.SITES[Centre.find(w, place).kind].get("reach", 1.0) if place != 0 else 1.0) * (1.0 + 0.08 * minf(5.0, fx_of(w, place).get("mend", 0))) * Ways.parts_speed(w)
 
 static func send(w: Dictionary, job: int, person: int) -> String:
 	var j := find(w, job)

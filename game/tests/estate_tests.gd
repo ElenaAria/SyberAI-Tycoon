@@ -508,7 +508,7 @@ static func people_tasks(t: Node) -> void:
 	t.ok(Tasks.assign(w, int(who[0].id), "research") != "", "there is no topic to work on")
 	var topic: String = C.TOPICS.keys().filter(func(k): return Rnd.available(w, k))[0]
 	w.rnd.active = topic
-	t.ok(Tasks.jobs(w).any(func(j): return j.kind == "research"), "research stands on the board")
+	t.ok(Tasks.jobs(w).any(func(j): return j.kind == "research"), "research is something to do")
 	t.ok(Tasks.assign(w, int(w.staff[0].id), "research") != "", "the founder leads")
 	var alone := Rnd.points_per_day(w)
 	for e in who:
@@ -762,7 +762,7 @@ static func evenings(t: Node) -> void:
 	var boss: Dictionary = w.staff[0]
 	t.ok(Promo.plan(w, int(p.id), "arena", "honest", int(boss.id), 30) != "" and Promo.plan(w, 999, "office", "honest", int(boss.id), 30) != "", "no arena, and no unknown product")
 	t.ok(Promo.plan(w, int(p.id), "office", "honest", int(boss.id), 30) == "" and Promo.plan(w, int(p.id), "office", "honest", int(boss.id), 30) != "", "one evening is planned")
-	t.ok(Tasks.jobs(w).any(func(j): return j.kind == "show"), "it stands on the task board")
+	t.ok(Tasks.jobs(w).any(func(j): return j.kind == "show"), "somebody has to prepare it")
 	var before: float = Promo.outlook(w, Promo.of(w).show)[0][1]
 	Tasks.send_best(w, "show", 0, 2)
 	t.days(w, 29)

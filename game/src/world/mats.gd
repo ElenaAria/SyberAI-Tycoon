@@ -220,6 +220,25 @@ void fragment() {
 	ROUGHNESS = 0.8;
 }")
 
+## Brown water that lies over everything after days of rain.
+static func flood() -> ShaderMaterial:
+	return _shader("flood", "shader_type spatial;
+render_mode cull_disabled;
+//COMMON
+varying vec3 at;
+void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = at.xz;
+	float a = noise(p * 0.5 + vec2(TIME * 0.22, TIME * 0.05)) * 0.6 + noise(p * 1.7 - vec2(TIME * 0.35, TIME * 0.12)) * 0.4;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 c = mix(vec3(0.30, 0.27, 0.20), vec3(0.44, 0.42, 0.34), a);
+	c = mix(c, vec3(0.62, 0.64, 0.62), smoothstep(0.74, 0.9, a) * 0.3 + rim * 0.35);
+	ALBEDO = lin(c);
+	ALPHA = 0.88;
+	ROUGHNESS = 0.12 + a * 0.2;
+	SPECULAR = 0.7;
+}")
+
 ## Lines of the building grid, and which land belongs to the company.
 static func grid() -> ShaderMaterial:
 	return _shader("grid", "shader_type spatial;

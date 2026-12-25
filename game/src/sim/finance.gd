@@ -4,11 +4,11 @@ extends RefCounted
 ## profit and loss, cash flow and balance sheet always agree:
 ##   cash + equipment = loans + paid-in capital + retained earnings
 
-const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "cloud_sales": "Racks and computing let to tenants", "chip_sales": "Chips sold", "robot_sales": "Robots sold", "licence_sales": "Licences for our inventions", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
+const INCOME := {"product_sales": "Product subscriptions", "contract_sales": "Customer contracts", "compute_sales": "Computing rented out", "cloud_sales": "Racks and computing let to tenants", "chip_sales": "Chips sold", "robot_sales": "Robots sold", "licence_sales": "Licences for our inventions", "venture_income": "Money from daughter companies", "energy_sales": "Electricity and heat sold", "other_income": "Other income"}
 const COSTS := {
 	"payroll": "Payroll", "hiring": "Recruitment", "training": "Staff training", "rent": "Rent",
 	"cloud": "Cloud computing", "power": "Power and hardware upkeep", "hosting": "Hosting and API operations", "research": "Research", "models": "Model development", "data": "Data acquisition",
-	"marketing": "Marketing", "service": "Customer service and administration", "operations": "Software and operations", "penalties": "Penalties and incidents",
+	"marketing": "Marketing", "service": "Customer service and administration", "operations": "Software and operations", "giving": "Donations", "ventures": "Money for daughter companies", "penalties": "Penalties and incidents",
 	"interest": "Interest", "fees": "Fees", "tax": "Taxes",
 }
 const CAPITAL := {"equipment": "Equipment and building work", "equipment_sale": "Equipment sold", "loan_in": "Loans received", "loan_out": "Loans repaid", "equity_in": "Investments received", "dividends": "Dividends paid", "buyback": "Own shares bought back"}
@@ -172,8 +172,9 @@ static func run_rate(w: Dictionary) -> Dictionary:
 	return {"by": out, "cost": cost, "income": income, "net": income - cost}
 
 ## Months the cash lasts at today's pace; 999 when the company earns more than it spends.
-static func runway(w: Dictionary) -> float:
-	var net: float = run_rate(w).net
+static func runway(w: Dictionary, net := INF) -> float:
+	if net == INF:
+		net = run_rate(w).net
 	if net >= 0.0:
 		return 999.0
 	return maxf(0.0, w.fin.cash / -net)

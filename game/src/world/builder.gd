@@ -90,7 +90,7 @@ func close() -> void:
 
 ## Pays for the draft. Stays open when something is wrong with it.
 func order() -> bool:
-	var err := Campus.build(Game.w, draft, view.place)
+	var err := Campus.build(Game.w, draft, view.place) if view.place != Abode.HERE else Abode.build(Game.w, draft)
 	if err == "":
 		close()
 	Game.act(err, "The building work is done.")
@@ -212,7 +212,7 @@ func _ground(p: Vector2, y := 0.0) -> Vector2:
 	return Vector2(q.x, q.z)
 
 func _stage() -> int:
-	return int(Game.w.co.stage)
+	return 99 if view.place == Abode.HERE else int(Game.w.co.stage)
 
 ## A room may stand on the company's land; higher floors on the rooms below them.
 func _may_stand(x: int, z: int) -> bool:

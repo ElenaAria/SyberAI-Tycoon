@@ -82,7 +82,11 @@ static func theme() -> Theme:
 	t.set_color("font_color", "PopupMenu", INK)
 	t.set_color("font_hover_color", "PopupMenu", INK)
 	t.set_color("font_disabled_color", "PopupMenu", FAINT)
-	t.set_constant("v_separation", "PopupMenu", 8)
+	t.set_constant("v_separation", "PopupMenu", 9)
+	t.set_constant("h_separation", "PopupMenu", 8)
+	var none := Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	t.set_icon("radio_unchecked", "PopupMenu", ImageTexture.create_from_image(none))
+	t.set_icon("radio_checked", "PopupMenu", _dot())
 	t.set_stylebox("panel", "TooltipPanel", box(Color("1c2937"), 6, EDGE, Vector2(10, 6)))
 	t.set_color("font_color", "TooltipLabel", INK)
 	t.set_font_size("font_size", "TooltipLabel", 14)
@@ -105,6 +109,16 @@ static func theme() -> Theme:
 		t.set_stylebox("grabber_highlight", c, box(Color("44586d"), 4, Color.TRANSPARENT, Vector2(4, 4)))
 		t.set_stylebox("grabber_pressed", c, box(ACCENT, 4, Color.TRANSPARENT, Vector2(4, 4)))
 	return t
+
+## Stands before the entry of a list that is chosen now.
+static func _dot() -> ImageTexture:
+	var im := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	for y in 48:
+		for x in 48:
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(Vector2(24, 24))
+			im.set_pixel(x, y, Color(ACCENT, clampf(14.0 - d, 0.0, 1.0)))
+	im.resize(12, 12, Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(im)
 
 ## The picture of a switch: a pill with its knob on the side it stands.
 static func _switch(on: bool, off: bool) -> ImageTexture:
@@ -290,6 +304,10 @@ static func pick(list: Dictionary, now: Variant, action: Callable) -> OptionButt
 	o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	o.clip_text = true
 	o.custom_minimum_size.x = 130
+	var list_ := o.get_popup()
+	list_.allow_search = true # typing the first letters jumps to an entry
+	list_.about_to_popup.connect(func(): # never as high as the window: it rolls instead
+		list_.max_size = Vector2i(100000, int(minf(o.get_viewport_rect().size.y * 0.55, 420.0) * o.get_window().content_scale_factor)))
 	return o
 
 static func entry(value: String, action: Callable, hint := "") -> LineEdit:
@@ -303,7 +321,7 @@ static func entry(value: String, action: Callable, hint := "") -> LineEdit:
 
 ## A number typed or stepped. action gets the value after Enter, a step, or as soon as
 ## the player goes on to something else. The mark "typed" stands for text nobody has got yet.
-static func number(value: float, low: float, high: float, step: float, action: Callable) -> HBoxContainer:
+static func number(value: float, low: float, high: float, step: float, action: Callable, full := "This is the most that is possible at the moment.") -> HBoxContainer:
 	var e := LineEdit.new()
 	var places := 0 if step >= 1.0 else 2
 	var set_to := func(v: float):
@@ -323,7 +341,8 @@ static func number(value: float, low: float, high: float, step: float, action: C
 	e.focus_exited.connect(take)
 	e.text_submitted.connect(func(_s): e.release_focus()) # the space bar belongs to time again
 	var by := func(d: float): set_to.call(snappedf(read(e.text, value, places == 0) + d, step))
-	return row([button("−", func(): by.call(-step)), e, button("+", func(): by.call(step))], 4)
+	# at its end, a button says so instead of staying silent
+	return row([disabled(button("−", func(): by.call(-step)), "It can't be less than that." if value <= low else ""), e, disabled(button("+", func(): by.call(step)), full if value >= high else "")], 4)
 
 ## What somebody means by "1500", "1.500", "1 500" or "2,5"; without any number, what was there before.
 static func read(s: String, before: float, whole: bool) -> float:
@@ -353,7 +372,7 @@ static func slider(value: float, action: Callable, say := T.pct, step := 5.0) ->
 	return row([grow(s), n], 10)
 
 static func field(name: String, control: Control, help := "") -> VBoxContainer:
-	var c := col([strong(name, {}, 14), control], 4)
+	var c := col([strong(name, {}, 14), control] if name != "" else [control], 4)
 	if help != "":
 		c.add_child(soft(help, {}, 13))
 	return c

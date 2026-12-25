@@ -42,7 +42,7 @@ static func _product(app: App, w: Dictionary, p: Dictionary) -> Control:
 	var charts := Screens.two(Ui.col([Ui.strong("Customers"), Chart.lines(Screens.one("Customers", h.map(func(x): return x.customers)), Screens.month_labels(h), T.short, 130.0)], 4), Ui.col([Ui.strong("Satisfaction"), Chart.lines(Screens.one("Satisfaction", h.map(func(x): return x.satisfaction), Ui.SERIES[2]), Screens.month_labels(h), func(v): return T.dec(v, 0), 130.0)], 4))
 	if p.has("roll"):
 		controls = Ui.col([controls, Wires.rolling(w, p)], 10)
-	return Ui.panel([Ui.row([Ui.col([Ui.title(p.name), kind], 0), Ui.button("Discontinue", func(): app.confirm("Discontinue {name}?", "All its customers leave, and the company's reputation suffers. This can't be undone.", "Discontinue", func(): Game.act(Products.retire(w, id)), {"name": p.name}), "danger")]), figures, controls, charts], 18, 14)
+	return Ui.panel([Ui.row([Ui.col([Ui.title(p.name), kind], 0), Ui.button("Design", func(): app.go("look", id)), Ui.button("Discontinue", func(): app.confirm("Discontinue {name}?", "All its customers leave, and the company's reputation suffers. This can't be undone.", "Discontinue", func(): Game.act(Products.retire(w, id)), {"name": p.name}), "danger")]), figures, controls, charts], 18, 14)
 
 static func create(app: App, w: Dictionary, kind := "") -> void:
 	var usable: Array = w.models.filter(func(m): return not m.retired)

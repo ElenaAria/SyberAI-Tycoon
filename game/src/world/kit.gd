@@ -22,7 +22,7 @@ static func item(kind: String, look: int) -> ArrayMesh:
 	var key := "%s %d" % [kind, look]
 	if not _meshes.has(key):
 		var m := Mold.new()
-		if not Yard.model(m, kind):
+		if not Yard.model(m, kind) and not Relics.model(m, kind) and not Homely.model(m, kind):
 			_model(m, kind, look)
 		if Build.ITEMS[kind].get("wall", false) or kind in ["shelf", "kitchen"]: # in front of the wall, not inside it
 			for k in m.parts:

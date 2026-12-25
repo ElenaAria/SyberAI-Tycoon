@@ -14,16 +14,13 @@ static func arena(app: App, w: Dictionary) -> Control:
 	else:
 		able.sort_custom(func(a, b): return Arena._strength({"skills": a.skills}, cup.dims) > Arena._strength({"skills": b.skills}, cup.dims))
 		var f: Dictionary = app.ui_state.get_or_add("arena", {"model": int(able[0].id)})
-		var names := {}
-		for m in able.slice(0, 10):
-			names[int(m.id)] = "%s (%d)" % [Models.full_name(m), roundi(Arena._strength({"skills": m.skills}, cup.dims) / cup.dims.size())]
-		if not names.has(int(f.model)):
-			f.model = names.keys()[0]
+		if not able.any(func(m): return int(m.id) == int(f.model)):
+			f.model = int(able[0].id)
 		var inside := int(o.model) != 0
-		body = [Ui.field("Our model", Ui.pick(names, int(o.model) if inside else int(f.model), func(k):
+		body = [Chooser.field(app, w, "Our model", int(o.model) if inside else int(f.model), {"list": able, "rate": func(m): return Arena._strength({"skills": m.skills}, cup.dims) / cup.dims.size(), "says": "The points say how good a model is at the questions of this cup."}, func(k):
 				f.model = k
 				if inside: Game.act(Arena.enter(w, k))
-				app.redraw()), "How good it is at the questions of this cup stands behind its name."),
+				app.redraw()),
 			Ui.field("How it plays", Ui.pick(Screens.names(Arena.STYLES), o.style, func(k): Game.act(Arena.set_style(w, k))), Arena.STYLES[o.style].text)]
 		if inside:
 			body.append(Ui.row([Ui.chip("We take part", Ui.GOOD), Ui.button("Stay away after all", func(): Game.act(Arena.leave(w)), "link")], 10))

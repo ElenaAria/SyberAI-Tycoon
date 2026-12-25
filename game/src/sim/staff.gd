@@ -205,7 +205,7 @@ static func daily(w: Dictionary) -> void:
 	var habit := Life.work(w)
 	var crowd: float = 1.0 if inside <= int(w.infra.desks) else 0.7 + 0.3 * float(w.infra.desks) / inside
 	var place := Campus.effects(w)
-	place.morale += 2.0 * Style.beauty(w) + Robots.comfort(w) + Founder.fx(w, "morale") + Life.morale(w)
+	place.morale += Ways.morale(w) + Museum.pride(w) - Crew.fear(w) + 2.0 * Style.beauty(w) + Robots.comfort(w) + Founder.fx(w, "morale") + Life.morale(w)
 	var drive := Founder.drive(w)
 	crowd *= place.work * habit
 	recount(w)
@@ -254,6 +254,7 @@ static func daily(w: Dictionary) -> void:
 		if jobs.has(id):
 			o += boss_too.skills.get(C.DEPTS[id].skill, 20.0) / 50.0 * boss_too.productivity * jobs[id]
 			_practise(boss_too, id, jobs[id])
+		o += Crew.work(w, id)
 		d.out = o
 		d.eff = (o + lent) / (o + lent + need(w, id)) if o + lent > 0.0 else 0.0
 		d.productivity = prod / team.size() if team else 0.0
@@ -396,7 +397,7 @@ static func _leave(w: Dictionary, e: Dictionary, why := "left", where := "") -> 
 
 static func _applications(w: Dictionary) -> void:
 	for v in w.vacancies:
-		var pull: float = 0.9 + 0.5 * Style.beauty(w) + 0.15 * Abroad.ready(w).size() + w.co.reputation / 45.0 + 1.4 * eff(w, "hr") + (0.7 if v.boost else 0.0)
+		var pull: float = 0.9 + 0.5 * Style.beauty(w) + Ways.pull(w) + Commons.pull(w) + Fund.applicants(w) + Daughters.applicants(w) + 0.15 * Abroad.ready(w).size() + w.co.reputation / 45.0 + 1.4 * eff(w, "hr") + (0.7 if v.boost else 0.0)
 		var n := int(pull * World.mod(w, "hiring_pool") + R.f(w))
 		for i in n:
 			var spread: int = int(v.level) + (R.pick(w, [-1, 0, 0, 0, 1]) as int)
@@ -511,6 +512,7 @@ static func fire(w: Dictionary, id: int) -> String:
 	for o in members(w, e.dept):
 		o.morale = clampf(o.morale - (7.0 if e.performance > 50.0 else 2.5), 0.0, 100.0)
 	_leave(w, e, "fired")
+	Crew.dismissed(w)
 	World.news(w, "people", "{name} was dismissed.", {"name": e.name})
 	return ""
 

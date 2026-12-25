@@ -134,7 +134,8 @@ static func person(app: App, w: Dictionary, id: int) -> Control:
 			places[p] = Centre.title(w, p)
 		acts.append(Ui.field("Works at", Ui.pick(places, Centre.posted(w, e), func(p): Game.act(Centre.post(w, id, p))), "Technicians on the spot keep a data centre steadier and repair cards sooner."))
 	if not ceo:
-		acts.append(Ui.field("Task", Board.choose(w, e), "With a task of their own they do only that, and do it better."))
+		if e.has("task"):
+			acts.append(Ui.soft("Works only on this at the moment: {what}. The teams share such work among themselves.", {"what": "=" + Tasks.KINDS[e.task.kind].name}, 13))
 		var depts := {"": "Choose a department"}
 		for d in C.DEPTS:
 			if w.depts[d].open and d != e.dept and d != "executive":

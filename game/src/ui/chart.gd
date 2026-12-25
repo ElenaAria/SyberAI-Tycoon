@@ -3,7 +3,7 @@ extends Control
 ## Lines or bars with one axis, a legend when there is more than one series,
 ## and the exact figures under the pointer.
 
-var series := [] # [{name, color, points: [float], fill?, dash?}]
+var series := [] # [{name, color, points: [float], fill?, dash?}]; NAN leaves a gap
 var labels := [] # one for each point
 var form := Callable(T, "short")
 var bars := false
@@ -57,6 +57,8 @@ func _draw() -> void:
 	var lo := 0.0 if low_zero else 1e30
 	for s in series:
 		for v in s.points:
+			if is_nan(v):
+				continue
 			hi = maxf(hi, v)
 			lo = minf(lo, v)
 	hi = maxf(hi, 0.0)
@@ -107,7 +109,16 @@ func _draw() -> void:
 		for s in series:
 			var pts := PackedVector2Array()
 			for i in n:
+				if is_nan(s.points[i]): # a gap: what came before is a line of its own
+					if pts.size() > 1:
+						draw_polyline(pts, s.color, 2.0, true)
+					pts = PackedVector2Array()
+					continue
 				pts.append(Vector2(px.call(i), py.call(s.points[i])))
+			if pts.size() < 2:
+				if pts:
+					draw_circle(pts[0], 3.0, s.color, true, -1.0, true)
+				continue
 			if s.get("fill", false):
 				var under := pts.duplicate()
 				under.append(Vector2(pts[-1].x, area.end.y))
@@ -118,7 +129,7 @@ func _draw() -> void:
 				if hi > lo and Geometry2D.triangulate_polygon(under).size() > 0:
 					draw_polygon(under, shades)
 			if s.get("dash", false):
-				for i in n - 1:
+				for i in pts.size() - 1:
 					draw_dashed_line(pts[i], pts[i + 1], s.color, 1.5, 6.0, true, true)
 				continue
 			draw_polyline(pts, s.color, 2.0, true)
@@ -129,10 +140,14 @@ func _draw() -> void:
 	if not bars:
 		draw_line(Vector2(px.call(_hover), area.position.y), Vector2(px.call(_hover), area.end.y), Ui.EDGE, 1.0)
 		for s in series:
+			if is_nan(s.points[_hover]):
+				continue
 			draw_circle(Vector2(px.call(_hover), py.call(s.points[_hover])), 5.0, Ui.CARD, true, -1.0, true)
 			draw_circle(Vector2(px.call(_hover), py.call(s.points[_hover])), 4.0, s.color, true, -1.0, true)
 	var rows := [[labels[_hover], Color.TRANSPARENT]]
 	for s in series:
+		if is_nan(s.points[_hover]):
+			continue
 		rows.append([(T.t(s.name) + "  " if series.size() > 1 else "") + form.call(s.points[_hover]), s.color])
 	var w := 0.0
 	for r in rows:

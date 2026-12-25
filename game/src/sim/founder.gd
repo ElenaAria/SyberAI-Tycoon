@@ -176,7 +176,7 @@ static func daily(w: Dictionary) -> void:
 	if not w.has("founder"):
 		return
 	var f: Dictionary = w.founder
-	var goal: float = MODES[f.mode].goal - (14.0 if f.deed.get("id", "") == "book" else 0.0)
+	var goal: float = MODES[f.mode].goal - (14.0 if f.deed.get("id", "") == "book" else 0.0) + (Abode.rest(w) if f.mode != "hard" else 0.0)
 	if int(w.day) < int(f.down):
 		goal = 90.0
 	if f.energy != goal:

@@ -9,11 +9,12 @@ const THICK := 0.16
 const CAP := Color("14171c")
 const FACADE := Color("77808f", 0.0)
 const FLOORS := {"carpet": 0.0, "stone": 1.0, "wood": 2.0, "tile": 3.0, "concrete": 4.0}
-const FLOOR_COLOR := {"office": Color("4f8f92"), "hall": Color("b07a5c"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("c7c9bd"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92"), "class": Color("7d8f6e"), "gym": Color("4f5a66")}
+const FLOOR_COLOR := {"living": Color("a8784f"), "cook": Color("b9b2a4"), "sleep": Color("7d8aa3"), "wash": Color("d3dfe2"), "museum": Color("9a6b45"), "office": Color("4f8f92"), "hall": Color("b07a5c"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("c7c9bd"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92"), "class": Color("7d8f6e"), "gym": Color("4f5a66")}
 
 const STOREY := 3.0 # from one floor to the next
 const ROOF := Color("868b90")
 
+var co := {} # the company that lives here: its colour and its name
 var campus := {}
 var low := false # walls cut low, to look inside
 var level := 0 # the floor that is open; those below it are closed, those above it hidden
@@ -40,12 +41,12 @@ func refresh() -> void:
 	_map = Campus.map(campus)
 	_kinds = {}
 	_paints = {}
-	_face = Style.wall_color(campus, Game.w.co.color if Game.w.has("co") else "257de0")
+	_face = Style.wall_color(campus, co.get("color", Game.w.co.color if Game.w.has("co") else "257de0"))
 	if _sign != null:
 		_sign.queue_free()
 		_sign = null
-	if Game.w.has("co") and not campus.get("under", false):
-		_sign = Yard.sign_of(campus, Game.w, roofed)
+	if (co or Game.w.has("co")) and not campus.get("under", false):
+		_sign = Yard.sign_of(campus, {"co": co} if co else Game.w, roofed)
 		add_child(_sign)
 	for r in campus.rooms:
 		_kinds[int(r.id)] = r.kind
@@ -436,6 +437,9 @@ static func place_of(kind: String, x: int, z: int, rot: int) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -PI / 2.0 * rot), Vector3(x + s.x / 2.0, 0.02, z + s.y / 2.0))
 
 static func look_of(i: Dictionary) -> int:
+	if i.kind in ["y_figure", "m_face"]: # it changes with the character
+		var p := Persona.of(Game.w)
+		return hash([p.shape, p.eyes, p.mouth, p.extra, p.color, p.light]) % 100000
 	return int(i.id) * 7 % Kit.looks(i.kind)
 
 func show_items() -> void:

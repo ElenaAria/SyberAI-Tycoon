@@ -75,5 +75,5 @@ static func _others(app: App, w: Dictionary, o: Dictionary) -> Control:
 	if k:
 		rows.append(Ui.rule())
 		rows.append(Ui.soft("What we knew on {date}", {"date": T.day(int(k.day))}, 13))
-		rows.append(Ui.figures([["Best model", T.dec(k.cap, 1)], ["The next one", T.pct(clampf(k.progress, 0.0, 1.0)), T.t("finished")], ["Cash", T.money(k.cash)], ["Employees", T.num(k.staff)]]))
+		rows.append(Ui.figures([["Best model", T.dec(k.cap, 1) if k.cap >= 0.0 else "?"], ["The next one", T.pct(clampf(k.progress, 0.0, 1.0)) if k.progress >= 0.0 else "?", T.t("finished")], ["Cash", T.money(k.cash) if k.cash >= 0.0 else "?"], ["Employees", T.num(k.staff) if k.staff >= 0.0 else "?"]]))
 	return Ui.section("What others are doing", rows)

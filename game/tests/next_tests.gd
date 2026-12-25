@@ -3,7 +3,7 @@ extends RefCounted
 ## Tests of the last race and its endings, talking to a model, robots, the founder, life in the
 ## office, offices abroad, patents, laws, the arena, and everything around the building.
 
-const PARTS := ["race", "talking", "robots", "yourself", "everyday", "faraway", "treaties", "politics", "arena", "plans", "hints", "beyond", "goodbyes", "chatter", "intruders", "facades"]
+const PARTS := ["race", "talking", "robots", "yourself", "everyday", "faraway", "treaties", "politics", "arena", "plans", "hints", "beyond", "goodbyes", "chatter", "intruders", "facades", "machines", "spotlight", "openness", "exhibits", "donations", "commute", "almanac"]
 
 static func race(t: Node) -> void:
 	var small: Dictionary = t.fresh()
@@ -496,6 +496,7 @@ static func politics(t: Node) -> void:
 	t.ok(c > 0.1 and Nation.project_chance(w, 1.2) < c, "%.0f%%, and less for more money" % (c * 100.0))
 	n.favor = 100.0
 	n.project.others = 0
+	t.ok(Nation.bid(w, 0.92 * w.nation.project.value) != "", "an offer is a part of the plan, not any sum")
 	t.ok(Nation.bid(w, 0.7) == "" and Nation.bid(w, 0.7) != "", "one offer")
 	var before: int = Contracts.active(w).size()
 	n.project.until = int(w.day) + 1
@@ -882,3 +883,258 @@ static func facades(t: Node) -> void:
 	t.days(w, 40, true)
 	t.ok(World.validate(w) == "" and w.awards.has("landmark"), "and the building is known")
 	t.ok(Saves.write("look", w) == "" and Saves.read("look").w.campus.style == w.campus.style, "it is saved")
+
+# ---------- 0.14 ----------
+
+## Models that work in the company.
+static func machines(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	t.ok(Crew.models(w).is_empty() and Crew.share(w) == 0.0 and Crew.fear(w) == 0.0, "without a model nobody works but people")
+	_sells(t, w)
+	w.models[0].capability = 82.0
+	for k in w.models[0].skills: w.models[0].skills[k] = 82.0
+	var id := int(w.models[0].id)
+	t.ok(Crew.assign(w, "support", id, 99) != "" and Crew.assign(w, "nothing", id, 1) != "", "there is only so much room")
+	var before: float = Hosting.needs(w).need
+	Infra.set_cloud(w, 400.0)
+	World.tick(w)
+	var plain: float = w.depts.support.out
+	t.ok(Crew.assign(w, "support", id, 6) == "" and Crew.copies(w) == 6, "six copies start in support")
+	World.tick(w)
+	t.ok(w.depts.support.out > plain + 1.0, "the department does more: %.2f to %.2f" % [plain, w.depts.support.out])
+	t.ok(Hosting.needs(w).need > before and Infra.split(w).by.has("crew"), "and they need computing")
+	Infra.set_cloud(w, 0.0)
+	var mine: Dictionary = w.infra.duplicate(true)
+	w.infra.gpus = {}
+	Crew.daily(w)
+	t.ok(w.crew.teams[0].got < 1.0 and Crew.work(w, "support") < Crew.each(w, w.crew.teams[0]) * 6.0, "without it they wait")
+	w.infra = mine
+	Infra.set_cloud(w, 400.0)
+	Crew.daily(w)
+	# how closely people look
+	var team: Dictionary = w.crew.teams[0]
+	var seen := {}
+	for k in Crew.CARE:
+		Crew.set_care(w, "support", k)
+		seen[k] = [Crew.each(w, team), Crew.risk(w, team)]
+	t.ok(seen.free[0] > seen.checked[0] and seen.checked[0] > seen.strict[0] and seen.free[1] > seen.checked[1] and seen.checked[1] > seen.strict[1], "freedom is fast and risky: %s" % [seen])
+	# every department has its own mistakes, and each of them does some harm
+	for d in Crew.JOBS:
+		w.depts[d].open = true
+		w.staff[1].dept = d
+		w.crew.teams = []
+		t.ok(Crew.assign(w, d, id, 2) == "", d + " takes them")
+		var sum := func() -> float: return w.fin.cash / 1e4 + w.staff.reduce(func(a, e): return a + e.morale, 0.0) + Products.live(w).reduce(func(a, p): return a + p.satisfaction, 0.0) * 5.0 + w.social.mood * 5.0 + w.datasets.reduce(func(a, x): return a + x.labels, 0.0) * 5.0 + w.rnd.progress.values().reduce(func(a, x): return a + x, 0.0)
+		if w.rnd.active == "":
+			w.rnd.active = C.TOPICS.keys().filter(func(k): return Rnd.available(w, k))[0]
+		w.rnd.progress[w.rnd.active] = 500.0
+		w.social.mood = 60.0
+		for x in w.datasets: x.labels = 50.0
+		var was: float = sum.call()
+		for i in 6: Crew.slip(w, w.crew.teams[0])
+		t.ok(sum.call() < was - 0.05, "a mistake in %s costs something" % d)
+	# a promise is worth something, as long as it is kept
+	w.crew.teams = []
+	Crew.assign(w, "software", id, 10)
+	World.tick(w)
+	var fear := Crew.fear(w)
+	t.ok(fear > 0.0 and Crew.promise(w, true) == "" and Crew.fear(w) < fear, "a promise calms people: %.2f to %.2f" % [fear, Crew.fear(w)])
+	var rep: float = w.co.reputation
+	Staff.fire(w, int(w.staff[-1].id))
+	t.ok(not w.crew.word and w.co.reputation < rep and Crew.promise(w, true) != "", "dismissing somebody breaks it for a year")
+	w.models[0].retired = true
+	Crew.daily(w)
+	t.ok(w.crew.teams.is_empty(), "a retired model works nowhere")
+	t.ok(World.validate(w) == "", World.validate(w))
+
+## An evening the player decides.
+static func spotlight(t: Node) -> void:
+	var sums := {"safe": 0.0, "brave": 0.0}
+	for how in sums:
+		for seed_ in 14:
+			var w: Dictionary = AiTests.rich(t, 3, 100 + seed_)
+			_sells(t, w)
+			w.co.reputation = 60.0
+			var p: Dictionary = Products.live(w)[0]
+			t.ok(Promo.plan(w, int(p.id), "hall", "honest", int(w.staff[0].id), 7, true) == "", "an evening is planned") if seed_ == 0 else Promo.plan(w, int(p.id), "hall", "honest", int(w.staff[0].id), 7, true)
+			w.promo.show.work_done = w.promo.show.work
+			for i in 7: World.tick(w)
+			if seed_ == 0:
+				t.ok(not w.promo.stage.is_empty() and w.promo.show.is_empty() and w.promo.shows.is_empty(), "on the evening the curtain waits for the player")
+				t.ok(Promo.play(w, "nonsense") != "", "only what is offered")
+			var steps := 0
+			while w.promo.stage and steps < 9:
+				var all := Promo.ways(w)
+				var best := Promo.safe(w)
+				if how == "brave" and Promo.act_id(w) != "claim":
+					for k in all:
+						if all[k].why == "" and all[k].chance > maxf(0.62, all[best].chance): best = k
+				var err := Promo.play(w, best)
+				if err != "": t.ok(false, err)
+				steps += 1
+			if seed_ == 0:
+				t.ok(steps == Promo.ORDER.size() and w.promo.stage.is_empty() and w.promo.shows.size() == 1 and int(w.promo.told) == 1, "five moments, then the evening is over")
+			sums[how] += w.promo.shows[0].points / 14.0
+	t.ok(sums.brave > sums.safe - 2.0 and sums.safe > 30.0, "courage with good odds pays: %.0f against %.0f points" % [sums.brave, sums.safe])
+	# whoever doesn't come leaves it to the team
+	var w: Dictionary = AiTests.rich(t, 3)
+	_sells(t, w)
+	var p: Dictionary = Products.live(w)[0]
+	Promo.plan(w, int(p.id), "office", "modest", int(w.staff[0].id), 7, true)
+	t.days(w, 14, true)
+	t.ok(w.promo.stage.is_empty() and w.promo.shows.size() == 1, "after some days the team does it alone")
+	for a in Promo.ACTS:
+		for k in Promo.ACTS[a].ways:
+			t.ok(Promo.ACTS[a].ways[k].has("sure") or Promo.ACTS[a].ways[k].has("bad"), "%s %s can end in some way" % [a, k])
+	# the product is gone before the evening
+	p["shown"] = -999
+	Promo.plan(w, int(p.id), "office", "modest", int(w.staff[0].id), 7, true)
+	Products.retire(w, int(p.id))
+	t.days(w, 12, true)
+	t.ok(World.validate(w) == "", World.validate(w))
+
+## A model for everybody.
+static func openness(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	_sells(t, w)
+	var m: Dictionary = w.models[0]
+	m.capability = Market.best_rival_capability(w) + 4.0
+	var apply := Commons.pull(w)
+	var lucky: Dictionary = w.duplicate(true)
+	var rep: float = w.co.reputation
+	t.ok(Commons.give(w, int(m.id), "free") == "" and Commons.give(w, int(m.id), "free") != "", "a model is given away once")
+	t.ok(w.co.reputation > rep, "the world is impressed")
+	var p: Dictionary = Products.live(w)[0]
+	for i in 500:
+		w.day = int(w.day) + 1
+		Commons.daily(w)
+	t.ok(Commons.stars(w) > 500.0 and Commons.help(w) > 0.0 and Commons.help(w) < 0.1 and Commons.pull(w) > apply, "%d stars, research +%.1f%%" % [int(Commons.stars(w)), Commons.help(w) * 100.0])
+	t.ok(Commons.leak(w, p) < 1.0 and Commons.leak(w, p) > 0.75 and Commons.leak(lucky, p) == 1.0, "and some customers run it at home: %.2f" % Commons.leak(w, p))
+	var gain := {}
+	for l in Commons.LICENCES:
+		var x: Dictionary = lucky.duplicate(true)
+		Commons.give(x, int(m.id), l)
+		for r in x.rivals: r.progress = 0.0
+		for i in 6: Commons.monthly(x)
+		gain[l] = x.rivals.reduce(func(a, r): return a + r.progress, 0.0)
+	t.ok(gain.free > gain.people and gain.people > gain.science and gain.science > 0.0, "rivals read along, depending on the licence: %s" % [gain])
+	w.commons.given[0].stars = 90000.0
+	for i in 60: Commons.monthly(w)
+	t.ok(w.commons.gifts.size() > 5 and m.get("slim", 0.0) <= 0.2001, "strangers help, within reason")
+	m["murky"] = 0.4
+	w.commons.given = []
+	t.ok(Commons.why_not(w, int(m.id)) != "", "nothing with unclear rights is given away")
+	t.days(w, 60, true)
+	t.ok(World.validate(w) == "", World.validate(w))
+
+## The museum shows what is true, and people come.
+static func exhibits(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	w.awards = {}
+	t.ok(not Museum.open(w) and Museum.visitors(w) == 0.0 and Museum.missing(w, "m_model") != "", "no room, no museum")
+	_sells(t, w)
+	var c: Dictionary = w.campus
+	var b := Campus.bounds(c)
+	var why := "no place"
+	for z in range(b.position.y + 1, b.end.y - 9):
+		for x in range(b.position.x + 1, b.end.x - 12):
+			if why != "": why = Campus.stamp(c, Build.BLUEPRINTS.museum, x, z, 0)
+	t.ok(why == "", "the finished museum fits: " + why)
+	Campus.settle(w)
+	t.ok(int(c.fx.shows.get("m_model", 0)) == 1 and int(c.fx.shows.get("m_photos", 0)) == 2 and c.fx.show_m2 >= 80.0, "everything in it counts: %s" % [c.fx.shows])
+	var with := Museum.score(w)
+	t.ok(with > 10.0 and Museum.missing(w, "m_robot") != "" and Campus.offered(w, Build.ITEMS.m_robot) != "", "but a robot nobody built can't be shown")
+	c.fx.shows["m_first"] = 5
+	t.ok(Museum.score(w) < with + 12.0, "five of the same are hardly more than one")
+	c.fx.shows["m_first"] = 1
+	var free := Museum.visitors(w)
+	Museum.set_price(w, 12)
+	t.ok(free > 20.0 and Museum.visitors(w) < free * 0.6, "a ticket keeps some away: %d to %d" % [int(free), int(Museum.visitors(w))])
+	t.ok(Museum.set_price(w, 3) != "", "there are four prices")
+	var cash: float = w.fin.cash
+	for i in 12: Museum.monthly(w)
+	t.ok(w.museum.total > 50.0 and w.museum.earned > 0.0 and w.fin.cash != cash and Museum.pride(w) > 0.0, "%d visitors in a year" % int(w.museum.total))
+	t.days(w, 40, true)
+	t.ok(World.validate(w) == "", World.validate(w))
+	for k in Museum.THINGS:
+		t.ok(Build.ITEMS.has(k) and Build.ITEMS[k].show == k and Kit.item(k, 0).get_surface_count() > 0, k + " can be bought and seen")
+	t.ok(Kit.item("mind", 0).get_surface_count() > 0, "the workplace of a machine has a shape")
+
+## Money that comes back as something else.
+static func donations(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	t.ok(Fund.donate(w, 1000.0) != "" and Fund.found(w, "  ") != "" and Fund.found(w, "Ada Vakfı") == "" and Fund.found(w, "B") != "", "first it has to exist, with a name")
+	var c := Fund.cost(w, "forest")
+	var rep: float = w.co.reputation
+	Fund.set_aim(w, "forest")
+	t.ok(Fund.donate(w, c * 1.2) == "" and Fund.count(w, "forest") == 1 and Fund.cost(w, "forest") > c * 1.5, "a forest grows, and the next one is larger")
+	t.ok(w.co.reputation > rep, "people like it")
+	for k in Fund.WORKS:
+		Fund.set_aim(w, k)
+		w.fin.cash += 1e8
+		w.fin.paid_in += 1e8
+		Fund.donate(w, Fund.cost(w, k) * 1.05)
+	t.ok(Fund.WORKS.keys().all(func(k): return Fund.count(w, k) >= 1) and w.awards.has("good_neighbour"), "one of everything")
+	t.ok(Fund.minds(w) > 0.0 and Fund.applicants(w) > 0.0 and Fund.reach(w) > 1.0 and Fund.reach(w) < 1.06, "each does something, and not too much")
+	for i in 30: w.fund.done.append({"kind": "library", "day": 0})
+	t.ok(Fund.minds(w) < 0.04, "thirty libraries are not thirty times as good")
+	Fund.set_gift(w, 3000.0)
+	var given: float = w.fund.given
+	t.days(w, 60, true)
+	t.ok(w.fund.given > given + 5000.0 and World.validate(w) == "", "it gets its share every day: " + World.validate(w))
+	w.fin.cash = 100.0
+	given = w.fund.given
+	Fund.daily(w)
+	t.ok(w.fund.given == given, "but the company comes first")
+	var here := Town.sites(w, w.campus)
+	var b := Campus.bounds(w.campus)
+	t.ok(here.size() == 5 and here.all(func(x): return x[1] + x[2] / 2.0 < b.position.x or x[1] - x[2] / 2.0 > b.end.x), "they stand beside our land, not on it")
+
+## How people get here.
+static func commute(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	var few := Ways.minutes(w)
+	for i in 200: w.staff.append(w.staff[1])
+	t.ok(Ways.minutes(w) > few + 4.0 and Ways.morale(w) < 0.0, "a large company has a long way: %.0f to %.0f minutes" % [few, Ways.minutes(w)])
+	w.staff = w.staff.slice(0, w.staff.size() - 200)
+	t.ok(absf(Ways.morale(w)) < 1.0, "a small one hardly notices: %.2f" % Ways.morale(w))
+	var a := Ways.minutes(w)
+	t.ok(Ways.set_bus(w, 1) == "" and Ways.minutes(w) < a - 4.0 and Ways.month_cost(w) > 0.0, "the bus helps, and costs")
+	w.nation.favor = 20.0
+	t.ok(Ways.ask_metro(w) != "", "a city that doesn't trust us doesn't dig")
+	w.nation.favor = 70.0
+	t.ok(Ways.ask_metro(w) == "" and Ways.ask_metro(w) != "" and w.ways.metro == "work", "it digs once")
+	w.day = int(w.ways.ready)
+	Ways.daily(w)
+	t.ok(w.ways.metro == "open" and Ways.minutes(w) < a - 15.0 and Ways.pull(w) > 0.0, "%.0f minutes with a station at the door" % Ways.minutes(w))
+	var s := Ways.parts_speed(w)
+	t.ok(Ways.set_drones(w, true) == "" and Ways.parts_speed(w) > s, "parts come through the air")
+	var cash: float = w.fin.cash
+	Ways.daily(w)
+	t.ok(w.fin.cash < cash, "all of it is paid for")
+	t.days(w, 40, true)
+	t.ok(World.validate(w) == "", World.validate(w))
+
+## The figures of all years.
+static func almanac(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	_sells(t, w)
+	var had: int = w.chronicle.rows.size()
+	t.days(w, 200, true)
+	var n: int = w.chronicle.rows.size()
+	t.ok(n - had >= 6 and n - had <= 7, "a row a month: %d in 200 days" % (n - had))
+	for k in Chronicle.FACTS:
+		var s := Chronicle.series(w, k)
+		t.ok(s.size() == n and s.all(func(p): return is_finite(p[1])), k + " is written down")
+	t.ok(Chronicle.series(w, "cash", int(w.day) - 70).size() < n, "a shorter time shows fewer")
+	t.near(Chronicle.series(w, "cash")[-1][1], w.fin.history[-1].cash, "and it is the same as in the books", 1.0)
+	for r in w.rivals:
+		if r.alive: t.ok(Chronicle.rival_series(w, r.id, "cap").size() >= n - 1 and Chronicle.rival_series(w, r.id, "cash").is_empty(), r.name + " has its line")
+	t.ok(Chronicle.records(w).size() >= 5, "there are days to remember")
+	# an older game remembers what it knew
+	w.erase("chronicle")
+	w.version = 10
+	for k in ["crew", "commons", "museum", "fund", "ways"]: w.erase(k)
+	w = World.migrate(w)
+	t.ok(w.chronicle.rows.size() == w.fin.history.size() and World.validate(w) == "", "an older game keeps its past: %d months" % w.chronicle.rows.size())
+	t.ok(Chronicle.series(w, "customers").size() == w.fin.history.size() and Chronicle.series(w, "morale").is_empty(), "and doesn't invent what nobody wrote down")

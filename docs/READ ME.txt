@@ -1,4 +1,4 @@
-SYBERAI TYCOON 0.13.2
+SYBERAI TYCOON 0.16.0
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
@@ -31,11 +31,32 @@ Photos     F puts everything else away: choose the hour and the weather,
 Plans      Build, Blueprints, "Your own, and from friends": a plan can
            be copied as a code, sent to a friend, and taken over there.
 
-Menu       It grows with the company. Ctrl+K searches pages, people and
-           models. A right click on a page keeps it at the top.
+Menu       The bar at the lower edge. A click on a group shows its
+           pages; a red number says that something waits there. Ctrl+K
+           searches everything. A right click on a page keeps it in
+           the bar.
 
 Looks      Build, Looks: outer walls, roof and sign. Click a room with
            Select to change its colour and floor. Furniture has a garden.
+
+Stage      Marketing, An evening on the stage: when the day comes, you
+           stand there yourself. The keys 1 to 4 choose, Enter goes on.
+
+Museum     Build, Blueprints has a finished one. Only what really
+           happened in your company can be shown.
+
+Visits     Competitors, choose one, "Visit them". Every look around
+           costs a little of the guide's patience. Leave in time.
+
+Home       Your home, "Furnish it": it works like building the office,
+           but you pay it from your own purse. In the list at the top
+           left of the building you can go there at any time.
+
+Repairs    "Repair it yourself": click on the pieces of cable until all
+by hand    three machines have power.
+
+Earth      Quakes and floods: steel, a wall, a drill and an insurance.
+           Water only reaches the ground floor.
 
 Sound      Settings: music and the sounds around the building have a
            volume of their own.

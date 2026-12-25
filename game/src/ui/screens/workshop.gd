@@ -33,18 +33,15 @@ static func _design(app: App, w: Dictionary) -> Control:
 	if able.is_empty():
 		return Ui.section("A new robot", [Ui.soft("A robot needs one of your models as its brain.")])
 	able.sort_custom(func(a, b): return Robots.brain(w, d.kind, int(a.id)) > Robots.brain(w, d.kind, int(b.id)))
-	var brains := {}
-	for m in able.slice(0, 8):
-		brains[int(m.id)] = "%s (%d)" % [Models.full_name(m), roundi(Robots.brain(w, d.kind, int(m.id)))]
-	if not brains.has(int(d.model)):
-		d.model = brains.keys()[0]
+	if not able.any(func(m): return int(m.id) == int(d.model)):
+		d.model = int(able[0].id)
 	var why := Robots.problem(w, d)
 	var r := {"kind": d.kind, "body": d.body, "grade": d.grade, "model": d.model, "skill": clampf((Staff.avg_skill(w, "infra") + Staff.avg_skill(w, "software") + Staff.avg_skill(w, "product")) / 3.0, 20.0, 95.0), "ask": 1.0, "flaw": false, "known": false}
 	var left := [Ui.field("Name", Ui.entry(d.name, func(s): d.name = s, "%s R%d" % [w.co.name.split(" ")[0], Robots.of(w).made.size() + 1])),
 		Ui.field("What it does", Ui.pick(kinds, d.kind, func(k): d.kind = k; app.redraw()), Robots.KINDS[d.kind].text),
 		Ui.field("Body", Ui.pick(Screens.names(Robots.BODIES), d.body, func(k): d.body = k; app.redraw()), Robots.BODIES[d.body].text),
 		Ui.field("Parts", Ui.pick(Screens.names(Robots.GRADES), d.grade, func(k): d.grade = k; app.redraw()), Robots.GRADES[d.grade].text),
-		Ui.field("Brain", Ui.pick(brains, int(d.model), func(k): d.model = k; app.redraw()), "How well a model suits this work stands behind its name.")]
+		Chooser.field(app, w, "Brain", int(d.model), {"list": able, "rate": func(m): return Robots.brain(w, d.kind, int(m.id)), "says": "The points say how well a model suits this work."}, func(k): d.model = k; app.redraw())]
 	if Robots.KINDS[d.kind].own != "":
 		left.append(Ui.soft(Robots.KINDS[d.kind].own, {}, 13))
 	var right := [RobotView.of(d, Color(w.co.color)), Ui.meter("Quality, against what customers are used to", "%d / %d" % [roundi(Robots.quality(w, r)), roundi(Robots.usual(w))], Robots.quality(w, r) / 100.0, Ui.score_color(Robots.quality(w, r) / Robots.usual(w) * 62.0)),

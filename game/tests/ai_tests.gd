@@ -669,7 +669,7 @@ static func oldsaves(t: Node) -> void:
 	_opened(t, ["v1-day-4", "v1-day-400", "v1-day-1300", "v2-day-40", "v2-day-1500", "v3-day-60", "v3-day-900"])
 
 static func newersaves(t: Node) -> void:
-	_opened(t, ["v5-day-500", "v5-day-1200", "v6-day-800", "v7-day-1101", "v8-day-1400", "v9-day-1500"])
+	_opened(t, ["v5-day-500", "v5-day-1200", "v6-day-800", "v7-day-1101", "v8-day-1400", "v9-day-1500", "v10-day-1600", "v11-day-1500"])
 
 static func _opened(t: Node, names: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Saves.root))
@@ -679,7 +679,7 @@ static func _opened(t: Node, names: Array) -> void:
 		f.store_buffer(bytes)
 		f.close()
 		var raw := Saves._read(Saves.path_of(name))
-		t.ok(raw.error == "" and int(raw.get("w", {}).get("version", 0)) == int(name.substr(1, 1)), name + " is a save of an older version: " + raw.error)
+		t.ok(raw.error == "" and int(raw.get("w", {}).get("version", 0)) == int(name.get_slice("-", 0).substr(1)), name + " is a save of an older version: " + raw.error)
 		var cash: float = raw.w.fin.cash
 		var mrr := 0.0
 		for p in raw.w.products:

@@ -263,6 +263,8 @@ static func bid(w: Dictionary, ask: float) -> String:
 		return "Nothing is planned at the moment."
 	if n.project.ask > 0.0:
 		return "You already made your offer."
+	if ask < 0.5 or ask > 1.3: # a part of what is planned, not a sum of money
+		return "Choose a different setting."
 	if project_chance(w, ask) <= 0.0:
 		return "We don't have what they ask for."
 	n.project.ask = ask

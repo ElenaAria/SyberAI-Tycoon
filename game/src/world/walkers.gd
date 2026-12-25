@@ -7,6 +7,7 @@ var paths: Paths
 var list := []
 var rng := RandomNumberGenerator.new()
 var level := 0
+var hour := 12.0 # the museum has opening hours
 var _items := []
 var _key := ""
 
@@ -25,18 +26,21 @@ func show_all(who: Array, built: Paths, c: Dictionary, key: String) -> void:
 		x.node.queue_free()
 	list = []
 	var cells := []
+	var inside := [] # of the museum
 	for r in c.rooms:
 		if int(r.floor) == 0:
 			for cell in r.cells:
 				if not paths.map.solid.has(cell):
 					cells.append(cell)
+					if r.kind == "museum": inside.append(cell)
 	if cells.is_empty():
 		return
 	for i in who.size():
-		var n := MeshInstance3D.new()
-		n.mesh = Kit.cat(int(who[i].look)) if who[i].kind == "cat" else Kit.robot(who[i].kind, int(who[i].look))
+		var guest: bool = who[i].kind == "guest"
+		var n: MeshInstance3D = Crowd.figure(int(who[i].look), Color.from_hsv(fmod(i * 0.37 + 0.1, 1.0), 0.35, 0.6)) if guest else MeshInstance3D.new()
+		if not guest: n.mesh = Kit.cat(int(who[i].look)) if who[i].kind == "cat" else Kit.robot(who[i].kind, int(who[i].look))
 		add_child(n)
-		var x := {"kind": who[i].kind, "node": n, "at": Paths.place(cells[rng.randi() % cells.size()]), "way": PackedVector2Array(), "step": 0, "left": rng.randf() * 4.0, "yaw": rng.randf() * TAU, "phase": rng.randf() * 9.0, "up": 0.0, "goal_up": 0.0, "nap": false}
+		var x := {"kind": who[i].kind, "node": n, "at": Paths.place(inside[rng.randi() % inside.size()] if guest and inside else cells[rng.randi() % cells.size()]), "way": PackedVector2Array(), "step": 0, "left": rng.randf() * 4.0, "yaw": rng.randf() * TAU, "phase": rng.randf() * 9.0, "up": 0.0, "goal_up": 0.0, "nap": false}
 		list.append(x)
 		_place(x)
 
@@ -47,7 +51,7 @@ func _place(x: Dictionary) -> void:
 
 ## Where to next: a robot goes to machines or desks, the cat wherever it likes.
 func _next(x: Dictionary) -> void:
-	var want: Array = {"cat": ["sofa", "armchair", "desk", "plant", "rug", "kitchen", "bench"], "mender": ["rack", "pod", "bath", "cooling", "chiller", "ac", "trafo", "workbench"], "helper": ["desk", "kitchen", "coffee", "table", "sofa"]}.get(x.kind, ["desk"])
+	var want: Array = {"guest": Museum.THINGS.keys(), "cat": ["sofa", "armchair", "desk", "plant", "rug", "kitchen", "bench"], "mender": ["rack", "pod", "bath", "cooling", "chiller", "ac", "trafo", "workbench"], "helper": ["desk", "kitchen", "coffee", "table", "sofa"]}.get(x.kind, ["desk"])
 	var able := _items.filter(func(i): return int(i.floor) == 0 and i.kind in want)
 	x.nap = false
 	x.goal_up = 0.0
@@ -82,7 +86,7 @@ func _next(x: Dictionary) -> void:
 func step(delta: float, pace: float) -> void:
 	for x in list:
 		if not x.way.is_empty():
-			var long: float = delta * minf(pace, 2.2) * (0.9 if x.kind == "cat" else 0.75)
+			var long: float = delta * minf(pace, 2.2) * ({"cat": 0.9, "guest": 0.95}.get(x.kind, 0.75))
 			x.up = move_toward(x.up, 0.0, delta * 3.0)
 			while long > 0.0 and x.step < x.way.size():
 				var d: Vector2 = x.way[x.step] - x.at
@@ -116,12 +120,29 @@ func step(delta: float, pace: float) -> void:
 				_next(x)
 		_place(x)
 		var n: MeshInstance3D = x.node
-		if x.kind == "cat":
+		if x.kind == "guest":
+			_stroll(x)
+		elif x.kind == "cat":
 			var lie: float = 0.55 if x.nap and x.up > 0.3 else 1.0
 			n.scale = n.scale.lerp(Vector3(1.0, lie * (1.0 + sin(x.phase) * 0.02), 1.0), 0.12)
 			n.position.y += absf(sin(x.phase)) * 0.018 if not x.way.is_empty() else 0.0
 		else:
 			n.position.y += 0.012 * sin(x.phase * 0.7) if x.kind != "mender" else 0.0
+
+## A visitor walks, stands still, and looks closely.
+func _stroll(x: Dictionary) -> void:
+	var n: MeshInstance3D = x.node
+	n.visible = level >= 0 and hour >= 9.0 and hour < 18.5
+	var s := sin(x.phase * 0.5)
+	var c := cos(x.phase * 0.5)
+	if x.way.is_empty():
+		n.set_instance_shader_parameter("legs", Vector4(0.0, 0.04, 0.0, 0.04))
+		n.set_instance_shader_parameter("arms", Vector4(0.1, 0.5, 0.3 + maxf(0.0, s) * 0.9, 0.9))
+		n.set_instance_shader_parameter("body", Vector4(0.06, s * 0.3, 0.12, 0.1))
+	else:
+		n.set_instance_shader_parameter("legs", Vector4(s * 0.45, maxf(0.0, -c) * 0.7 + 0.06, -s * 0.45, maxf(0.0, c) * 0.7 + 0.06))
+		n.set_instance_shader_parameter("arms", Vector4(-s * 0.35, 0.28, s * 0.35, 0.28))
+		n.set_instance_shader_parameter("body", Vector4(0.03, 0, 0, 0.08))
 
 func show_level(n: int) -> void:
 	level = n

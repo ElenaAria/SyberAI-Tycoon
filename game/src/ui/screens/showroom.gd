@@ -62,7 +62,6 @@ static func _show(app: App, w: Dictionary, o: Dictionary) -> Control:
 		if s.work_done < s.work:
 			var pace := Promo.hands(w)
 			side.append(Ui.soft("At this pace it takes {n} more days.", {"n": T.num(ceilf((s.work - s.work_done) / maxf(0.02, pace)))}, 13) if pace > 0.02 else Ui.para("Nobody prepares it. Marketing and product people do that.", {}, 13, Ui.AMBER))
-			side.append(Ui.button("Give people the task", func(): app.go("tasks"), "link"))
 		for x in parts.slice(1):
 			side.append(Ui.meter(x[0], "%d / %d" % [roundi(x[1]), roundi(x[2])], x[1] / x[2], Ui.SERIES[0]))
 		side.append(Ui.button("Call it off", func(): app.confirm("Call the evening off?", "The rent is lost, and people will ask why.", "Call it off", func(): Game.act(Promo.call_off(w))), "link"))
@@ -74,7 +73,7 @@ static func _show(app: App, w: Dictionary, o: Dictionary) -> Control:
 			able[int(p.id)] = p.name if p.stage == "live" else T.t("{name} (not finished)", {"name": p.name})
 	if able.is_empty():
 		return Ui.section("An evening on the stage", [Ui.soft("As soon as there is a product, you can show it to the world.")])
-	var f: Dictionary = app.draft("show", {"product": able.keys()[0], "venue": "office", "claim": "honest", "speaker": 0, "days": 30})
+	var f: Dictionary = app.draft("show", {"product": able.keys()[0], "venue": "office", "claim": "honest", "speaker": 0, "days": 30, "live": true})
 	if not able.has(f.product):
 		f.product = able.keys()[0]
 	var venues := {}
@@ -101,10 +100,12 @@ static func _show(app: App, w: Dictionary, o: Dictionary) -> Control:
 		Ui.field("Where", Ui.pick(venues, f.venue, func(k): f.venue = k; app.redraw()), v.text),
 		Ui.field("What we say about it", Ui.pick(Screens.names(Promo.CLAIMS), f.claim, func(k): f.claim = k; app.redraw()), Promo.CLAIMS[f.claim].text),
 		Ui.field("In how many days", Ui.number(f.days, 7, 180, 5, func(x): f.days = int(x); app.redraw()))]
+	form.append(Ui.check("I decide on the evening what happens", f.get("live", true), func(on): f["live"] = on; app.redraw()))
+	form.append(Ui.soft("You stand on the stage yourself, in five moments. More can go well, and more can go wrong." if f.get("live", true) else "The team does it without you. The rest is luck.", {}, 13))
 	if p.stage == "live":
 		form.append(Ui.para("People would find that this is true." if above >= 0.0 else "People would find out within weeks that this is not true.", {}, 14, Ui.GOOD if above >= 0.0 else Ui.BAD))
 	form.append(Ui.row([Ui.disabled(Ui.button("Plan the evening ({cost})", func():
-		if Game.act(Promo.plan(w, f.product, f.venue, f.claim, f.speaker, int(f.days)), "The invitations are out."): app.forget("show"), "main", {"cost": T.money(Promo.venue_cost(w, f.venue))}), why), Ui.soft(why, {}, 13) if why != "" else Ui.gap(0)], 10))
+		if Game.act(Promo.plan(w, f.product, f.venue, f.claim, f.speaker, int(f.days), f.get("live", true)), "The invitations are out."): app.forget("show"), "main", {"cost": T.money(Promo.venue_cost(w, f.venue))}), why), Ui.soft(why, {}, 13) if why != "" else Ui.gap(0)], 10))
 	var side := [StageView.of(parts[2][1] / parts[2][2], -1.0, v.power, tint)]
 	for x in parts:
 		side.append(Ui.meter(x[0], "%d / %d" % [roundi(x[1]), roundi(x[2])], x[1] / x[2], Ui.SERIES[0]))

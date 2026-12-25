@@ -3,14 +3,19 @@ extends Control
 ## The window: title screen, navigation, top bar, the open screen, dialogs
 ## and short messages. The screens themselves are in src/ui/screens.
 
+## The bar at the lower edge: each group with its pages, the most used first.
 const NAV := [
-	["Company", [["campus", "Building"], ["home", "Dashboard"], ["progress", "Progress"], ["news", "News"]]],
-	["People", [["founder", "You"], ["depts", "Departments"], ["people", "Employees"], ["tasks", "Task board"], ["life", "Life in the office"], ["hiring", "Hiring"], ["former", "Former colleagues"]]],
-	["Data centres", [["hardware", "Hardware"], ["energy", "Energy"], ["ops", "Operations"], ["cloud", "Cloud business"], ["net", "World network"], ["chips", "Chip laboratory"]]],
-	["AI development", [["research", "Research lab"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"], ["arena", "The arena"]]],
-	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["promo", "Marketing"], ["social", "What people say"], ["robots", "Robots"], ["hosting", "Deployment centre"], ["contracts", "Contracts"], ["market", "Market"], ["rivals", "Competitors"], ["state", "State and laws"], ["world", "World events"]]],
-	["Money and control", [["finance", "Finance"], ["investors", "Investors"], ["infra", "Offices and regions"], ["guard", "Hackers and spies"], ["autonomy", "Autonomy"]]],
+	["Building", [["campus", "Building"]]],
+	["Company", [["home", "Dashboard"], ["progress", "Progress"], ["stats", "Statistics"], ["founder", "You"], ["abode", "Your home"], ["infra", "Offices and regions"], ["museum", "Museum"], ["autonomy", "Autonomy"]]],
+	["Team", [["depts", "Departments"], ["people", "Employees"], ["hiring", "Hiring"], ["crew", "AI employees"], ["life", "Life in the office"], ["ways", "The way to work"], ["former", "Former colleagues"]]],
+	["Models", [["research", "Research lab"], ["data", "Dataset studio"], ["models", "Model development"], ["training", "Training centre"], ["registry", "Model registry"], ["bench", "Benchmark centre"], ["persona", "The character"], ["arena", "The arena"], ["commons", "Open source"]]],
+	["Business", [["products", "Products"], ["shop", "AI marketplace"], ["contracts", "Contracts"], ["hosting", "Deployment centre"], ["promo", "Marketing"], ["social", "What people say"], ["robots", "Robots"], ["daughters", "Daughter companies"]]],
+	["Infrastructure", [["hardware", "Hardware"], ["energy", "Energy"], ["ops", "Operations"], ["cloud", "Cloud business"], ["net", "World network"], ["chips", "Chip laboratory"], ["nature", "Quakes and floods"]]],
+	["Money", [["finance", "Finance"], ["investors", "Investors"], ["fund", "Foundation"]]],
+	["World", [["globe", "The world"], ["market", "Market"], ["rivals", "Competitors"], ["paper", "The paper"], ["news", "News"], ["world", "World events"], ["state", "State and laws"], ["guard", "Hackers and spies"]]],
 ]
+## Pages that belong to another one.
+const INSIDE := {"race": "progress", "story": "progress", "stock": "investors", "startups": "rivals", "pacts": "rivals", "person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry", "talk": "registry", "look": "products"}
 const FROM_NEWS := {"alert": "home", "award": "progress", "company": "progress", "models": "models", "products": "products", "finance": "finance", "rivals": "rivals", "people": "people", "research": "research", "contracts": "contracts", "world": "world", "data": "data", "infra": "hardware", "hosting": "hosting"}
 
 var world: WorldView
@@ -20,9 +25,10 @@ var screen := "campus"
 var arg: Variant = null
 var ui_state := {} # what forms and filters remember between redraws
 var _drafts := {} # forms somebody began and hasn't sent yet: what is in them now, and what they began with
-var _nav := {}
-var _nav_box: Control
 var menu: Menu
+var finder: Finder
+var _bar: PanelContainer # holds the menu
+var _tabs: PanelContainer # above a page: the others of its group
 var _page: Control # menu, figures and pages: everything but the world
 var _top: Control
 var _top_parts := {}
@@ -31,12 +37,18 @@ var _stage: Control # what lies over the 3D world
 var _holder: MarginContainer
 var _overlay: Control
 var photo: Photo
+var podium: Podium
+var tour: Tour
 var _dialog_build := Callable()
 var _dialog_body: VBoxContainer
 var _resume := 0
+var _held: Control # a part of a page that is dear to draw, and stays when the page is drawn again
+var _held_key := ""
 var _toasts: VBoxContainer
 var _sounds := Sounds.new()
 var _since := 0.0
+var _top_since := 0.0 # since the figures at the top were worked out
+var _cost := 0.0 # what drawing the open page takes, in seconds
 var _dirty := false
 var _over_shown := false
 var _before_building := 0
@@ -52,6 +64,7 @@ func _ready() -> void:
 	add_child(world)
 	_sounds.around.app = self
 	world.around.drops.flashed.connect(_sounds.around.flash)
+	world.shook.connect(func(_f): _sounds.rumble())
 	world.picked.connect(_picked)
 	world.levelled.connect(func(): if screen == "campus": _dirty = true)
 	world.builder.changed.connect(func(): if screen == "campus": _dirty = true)
@@ -147,11 +160,14 @@ func _clear() -> void:
 		if not c in [_sounds, world, thumbs]:
 			remove_child(c)
 			c.queue_free()
+	if _held != null:
+		_held.queue_free()
+		_held = null
 	guide = null
 	menu = null
 	_top = null
 	_scroll = null
-	_nav = {}
+	finder = null
 
 func _full(c: Control) -> Control:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -189,15 +205,13 @@ func _show_game() -> void:
 	world.forget()
 	world.demo = false
 	photo = null
-	var page := HBoxContainer.new()
-	_page = page
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 0)
-	_nav_box = PanelContainer.new()
-	_nav_box.add_theme_stylebox_override("panel", Ui.box(Ui.NAV, 0, Color.TRANSPARENT, Vector2(10, 14)))
-	_nav_box.custom_minimum_size.x = 212
-	page.add_child(_nav_box)
+	podium = null
+	tour = null
+	world.guest = {}
+	world.photo = false
+	world.building.co = {}
 	var side := VBoxContainer.new()
+	_page = side
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side.add_theme_constant_override("separation", 0)
 	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -205,6 +219,11 @@ func _show_game() -> void:
 	_top.add_theme_stylebox_override("panel", Ui.box(Ui.NAV, 0, Color.TRANSPARENT, Vector2(22, 9)))
 	side.add_child(_top)
 	side.add_child(Ui.rule())
+	menu = Menu.new(self)
+	_tabs = PanelContainer.new()
+	_tabs.add_theme_stylebox_override("panel", Ui.box(Color("0b141e"), 0, Color.TRANSPARENT, Vector2(16, 3)))
+	_tabs.add_child(menu.tabs)
+	side.add_child(_tabs)
 	guide = Guide.new(self)
 	side.add_child(guide.strip)
 	_scroll = ScrollContainer.new()
@@ -224,10 +243,14 @@ func _show_game() -> void:
 	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	side.add_child(_stage)
-	page.add_child(side)
-	add_child(_full(page))
-	menu = Menu.new(self)
-	_nav_box.add_child(menu)
+	_bar = PanelContainer.new()
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mid := CenterContainer.new()
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mid.add_child(menu)
+	_bar.add_child(mid)
+	side.add_child(_bar)
+	add_child(_full(side))
 	_build_top()
 	add_child(_full(guide.mark))
 	add_child(guide)
@@ -235,7 +258,11 @@ func _show_game() -> void:
 	go("campus")
 
 func _on(k: String) -> bool:
-	return k == screen or k == {"race": "progress", "story": "progress", "stock": "investors", "startups": "rivals", "pacts": "rivals", "person": "people", "dept": "depts", "rival": "rivals", "design": "models", "model": "registry", "talk": "registry"}.get(screen, "")
+	return k == screen or k == section()
+
+## The page of the menu that the open one belongs to.
+func section() -> String:
+	return INSIDE.get(screen, screen)
 
 func _build_top() -> void:
 	var w := Game.w
@@ -278,20 +305,50 @@ func _build_top() -> void:
 	var stage := Ui.text("", {}, 13, Ui.SOFT)
 	stage.clip_text = true
 	var who := Ui.col([name, stage], -2)
-	_top.add_child(Ui.row([Ui.mark(int(w.co.mark), Color(w.co.color), 34), who] + stats + [Ui.gap(0), date, speeds], 14))
+	_top.add_child(Ui.row([Ui.mark(int(w.co.mark), Color(w.co.color), 34), who] + stats + [Ui.gap(0), date, speeds, Ui.gap(2), _tools()], 14))
 	parts["stage"] = stage
 	parts["date"] = date
 	parts["speeds"] = buttons
 	_top_parts = parts
 
+## Search, save, settings and the way out: small pictures at the right.
+func _tools() -> Control:
+	var out := []
+	for x in [["search", "Search (Ctrl+K)", open_finder], ["save", "Save", func(): Game.act(Game.save(), "The game is saved.")], ["gear", "Settings", open_settings], ["door", "Leave", _leave]]:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(34, 34)
+		b.tooltip_text = T.t(x[1])
+		b.focus_mode = Control.FOCUS_NONE
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, Ui.box(Color.TRANSPARENT if k == "normal" else Ui.RAISED, 9, Color.TRANSPARENT, Vector2.ZERO))
+		b.pressed.connect(x[2])
+		b.draw.connect(func(): Icons.draw(b, x[0], Vector2(7, 7), 20.0, Ui.INK if b.is_hovered() else Ui.SOFT, 1.6))
+		out.append(b)
+	var r := Ui.row(out, 2)
+	r.size_flags_horizontal = Control.SIZE_SHRINK_END
+	return r
+
+func open_finder() -> void:
+	if finder != null or not Game.running() or _overlay != null or world.builder.on:
+		return
+	menu.close()
+	finder = Finder.new(self)
+	add_child(finder)
+
+func close_finder() -> void:
+	if finder != null:
+		finder.queue_free()
+		finder = null
+
 func _update_top() -> void:
+	_top_since = 0.0
 	var w := Game.w
 	if _top == null or w.is_empty():
 		return
 	if menu != null:
 		menu.refresh()
 	var net: float = Fin.run_rate(w).net
-	var run := Fin.runway(w)
+	var run := Fin.runway(w, net)
 	_top_parts.cash.text = T.money(w.fin.cash)
 	_top_parts.cash.add_theme_color_override("font_color", Ui.INK if w.fin.cash >= 0.0 else Ui.BAD)
 	_top_parts.net.text = ("+" if net > 0.0 else "") + T.money(net)
@@ -312,6 +369,7 @@ func go(to: String, with: Variant = null) -> void:
 		leave_building(go.bind(to, with))
 		return
 	_take_typed()
+	menu.close()
 	screen = to
 	arg = with
 	menu.refresh()
@@ -334,8 +392,11 @@ func _draw_screen() -> void:
 		return
 	_dirty = false
 	_since = 0.0
+	var began := Time.get_ticks_usec()
 	var home: Control = _stage if screen == "campus" else _holder
 	var typing := _pause_typing(home)
+	if _held != null and _held.get_parent() != null:
+		_held.get_parent().remove_child(_held)
 	for c in home.get_children():
 		home.remove_child(c)
 		c.queue_free()
@@ -344,10 +405,38 @@ func _draw_screen() -> void:
 		_stage.add_child(Site.hud(self, Game.w))
 	else:
 		_holder.add_child(Screens.build(self, Game.w, screen, arg))
-		lift_messages(18.0)
+		lift_messages(96.0)
+	if _held != null and _held.get_parent() == null: # this page has no use for it
+		_held.queue_free()
+		_held = null
 	_go_on_typing(home, typing)
 	_settle_drafts()
 	_update_top()
+	_dress()
+	_cost = (Time.get_ticks_usec() - began) / 1e6
+
+## The bar lies over the building without a ground of its own, and on one below a page.
+func _dress() -> void:
+	var out: bool = screen == "campus"
+	_bar.visible = not world.builder.on
+	_tabs.visible = menu.tabs.visible
+	var s := Ui.box(Color.TRANSPARENT if out else Ui.PAGE, 0, Color.TRANSPARENT, Vector2(8, 0))
+	s.content_margin_top = 2 if out else 8
+	s.content_margin_bottom = 12
+	_bar.add_theme_stylebox_override("panel", s)
+	var side := maxf(22.0, (size.x - 1560.0) / 2.0) # very wide windows keep lines short enough to read
+	for m in ["left", "right"]:
+		_holder.add_theme_constant_override("margin_" + m, int(side))
+
+## A part of a page that is made once, and again only when its key changes.
+func keep(key: String, make: Callable) -> Control:
+	if _held == null or _held_key != key:
+		var old := _held
+		_held = make.call() # may still look at the old one
+		if old != null:
+			old.queue_free()
+		_held_key = key
+	return _held
 
 # ---------- what the player types and chooses ----------
 
@@ -417,18 +506,23 @@ func _process(delta: float) -> void:
 	if not Game.running() or _holder == null:
 		return
 	_since += delta
+	_top_since += delta
 	if Game.speed > 0:
-		_update_top()
-	if _dirty and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_top_parts.date.text = T.day(int(Game.w.day))
+		if _top_since > 0.3: # the sums behind them take longer than a picture may
+			_update_top()
+	if _dirty and tour != null: # their building stays in view, the figures above it are redrawn later
+		_dirty = false
+	elif _dirty and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if _overlay == null:
 			redraw()
 		else:
 			_dirty = false
 			redraw_dialog()
 			_update_top()
-	elif Game.speed > 0 and _overlay == null and _since > 1.0 and not _busy():
+	elif Game.speed > 0 and _overlay == null and _since > maxf(1.0, _cost * 45.0) and not _busy():
 		redraw()
-	if _overlay == null and photo == null and not world.builder.on and Game.w.co.over == "" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _busy():
+	if _overlay == null and photo == null and podium == null and tour == null and menu.sheet == null and finder == null and not world.builder.on and Game.w.co.over == "" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _busy():
 		_surprise()
 	if Game.w.co.over != "" and not _over_shown:
 		_over_shown = true
@@ -452,6 +546,8 @@ func _surprise() -> void:
 		return
 	var c: Dictionary = Game.w.crisis
 	var p: Dictionary = Game.w.promo
+	if Kin.surprise(self, Game.w):
+		return
 	if not c.open.is_empty() and int(c.told) != int(c.open.day):
 		c.told = int(c.open.day)
 		Showroom.crisis(self, Game.w)
@@ -467,6 +563,8 @@ func _surprise() -> void:
 				b.add_child(Ui.row([Ui.button("Look at the race", func(): a.close_dialog(); a.go("race"), "main"), Ui.button("Later", a.close_dialog)], 10)), 640.0)
 	elif int(Game.w.get("arena", {}).get("told", 0)) == 1:
 		Ring.watch(self, Game.w)
+	elif p.get("stage", {}):
+		take_stage()
 	elif int(p.told) == 1 and p.shows:
 		p.told = 0
 		Showroom.evening(self, Game.w, p.shows[0])
@@ -478,6 +576,13 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		if e.keycode in [KEY_ESCAPE, KEY_F]:
 			leave_photo()
 		return
+	if e.keycode == KEY_ESCAPE and menu != null and menu.sheet != null:
+		menu.close()
+		return
+	if tour != null and _overlay == null:
+		if e.keycode == KEY_ESCAPE:
+			leave_tour()
+		return
 	if e.keycode == KEY_ESCAPE and _overlay != null:
 		close_dialog()
 	elif Game.running() and _overlay == null:
@@ -488,7 +593,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 					Game.set_speed(e.keycode - KEY_0)
 			KEY_K:
 				if e.ctrl_pressed:
-					menu.search.grab_focus()
+					open_finder()
 			KEY_F:
 				take_photos()
 			KEY_B:
@@ -499,8 +604,52 @@ func _unhandled_key_input(e: InputEvent) -> void:
 					Game.act(Game.save(), "The game is saved.")
 
 ## The camera comes out, and everything else goes away.
+## The evening has come, and the player stands on the stage.
+func take_stage() -> void:
+	if podium != null or tour != null or Promo.of(Game.w).get("stage", {}).is_empty():
+		return
+	podium = Podium.new(self)
+	add_child(podium)
+
+func leave_stage() -> void:
+	if podium == null:
+		return
+	podium.end()
+	podium.queue_free()
+	podium = null
+	_dirty = true
+
+## A visit to a rival: their building takes the place of ours for a while.
+func take_tour(rival: String) -> void:
+	if tour != null or photo != null or podium != null or world.builder.on or not Game.act(Visits.begin(Game.w, rival)):
+		return
+	go("campus")
+	_page.visible = false
+	tour = Tour.new(self)
+	add_child(tour)
+	if _toasts: move_child(_toasts, -1)
+
+func leave_tour() -> void:
+	if tour == null:
+		return
+	var v := tour.now().duplicate(true)
+	Visits.leave(Game.w)
+	tour.end()
+	tour.queue_free()
+	tour = null
+	_page.visible = true
+	go("rival", v.rival)
+	var found: Array = v.found.filter(func(f): return f.kind == "good")
+	dialog(T.t("Back from {rival}", {"rival": Rivals.info(v.rival).name}), func(a: App, b: VBoxContainer):
+		b.add_child(Ui.para("They showed you the door. It will take a while until they forget it." if v.out else "They waved until the car was gone.", {}, 16))
+		for f in found:
+			b.add_child(Ui.row([Ui.chip("new", Ui.GOOD), Ui.grow(Ui.para(f.text, f.vars, 15))], 10))
+		if found.is_empty():
+			b.add_child(Ui.soft("You bring nothing home but a brochure."))
+		b.add_child(Ui.button("Close", a.close_dialog, "main")), 580.0)
+
 func take_photos() -> void:
-	if photo != null or world.builder.on or not Game.running() or _overlay != null:
+	if photo != null or podium != null or tour != null or world.builder.on or not Game.running() or _overlay != null:
 		return
 	go("campus")
 	_page.visible = false

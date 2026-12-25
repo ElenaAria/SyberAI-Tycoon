@@ -91,6 +91,63 @@ func _traps() -> void:
 	b.close()
 	app.redraw()
 	await get_tree().process_frame
+	# an evening on the stage, with everything that can be pressed there
+	for k in 3:
+		var p: Array = Products.live(Game.w)
+		if p.is_empty():
+			break
+		Game.w.promo.show = {}
+		Promo._curtain(Game.w, {"product": int(p[0].id), "venue": "hall", "claim": "honest", "speaker": int(Game.w.staff[0].id), "work": 20.0, "work_done": 9.0, "day": 0, "date": 0})
+		app.take_stage()
+		for i in 14:
+			if app.podium == null: break
+			var all := []
+			_controls(app.podium, all)
+			var able: Array = all.filter(func(c): return c is Button)
+			if able:
+				var one: Button = able[rng.randi() % able.size()]
+				_did("on the stage: " + one.text.left(40))
+				one.pressed.emit()
+			for q in 3: await get_tree().process_frame
+			_listen()
+		app.leave_stage()
+	Game.w.promo.stage = {}
+	# somebody else's building, the own home, the cupboard of cables, water and an earthquake
+	for r in Game.w.rivals.filter(func(x): return x.alive).slice(0, 2):
+		Game.w.visits.last = {}
+		app.take_tour(r.id)
+		for i in 26:
+			if app.tour == null: break
+			await _press_any(app.tour, "at %s: " % r.name)
+			_mouse()
+		app.leave_tour()
+		app.close_dialog()
+	app.visit(Abode.HERE)
+	app.start_building()
+	for k in Build.ITEMS:
+		if Build.ITEMS[k].get("at", "") == "home":
+			app.world.builder.choose("item", k)
+			for i in 3: _mouse()
+			await get_tree().process_frame
+	_listen()
+	app.world.builder.close()
+	app.visit(0)
+	if Game.w.deployments:
+		if Hosting.outage(Game.w, int(Game.w.deployments[0].id)).is_empty():
+			Hosting._fail(Game.w, Game.w.deployments[0])
+		Patch.open(app, Game.w, "service", int(Game.w.outages[-1].id), "Test")
+		for i in 30:
+			_mouse()
+			if i % 3 == 0: await get_tree().process_frame
+		app.close_dialog()
+	for kind in ["flood", "quake"]:
+		Nature.strike(Game.w, kind, 0.9)
+		_did("the earth: " + kind)
+		app.go("campus")
+		app.world.sync(Game.w)
+		for i in 12: await get_tree().process_frame
+		app.close_dialog()
+		_listen()
 
 func _listen() -> void:
 	if ear.heard.is_empty():
@@ -215,3 +272,15 @@ func _key() -> void:
 	e.pressed = true
 	_did("key %s with %s '%s'" % [OS.get_keycode_string(e.keycode), app.world.builder.tool, app.world.builder.option])
 	app.world._unhandled_input(e)
+
+## Presses something in a part of the window.
+func _press_any(where: Node, what: String) -> void:
+	var all := []
+	_controls(where, all)
+	var able: Array = all.filter(func(c): return c is Button and not c.disabled)
+	if able:
+		var one: Button = able[rng.randi() % able.size()]
+		_did(what + one.text.left(40))
+		one.pressed.emit()
+	for q in 3: await get_tree().process_frame
+	_listen()

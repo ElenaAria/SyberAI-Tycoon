@@ -1,12 +1,13 @@
 # Tests the game and builds the Windows x64 version into build\.
 #   .\build.ps1              tests, then builds
 #   .\build.ps1 -SkipTests   only builds
-param([switch]$SkipTests)
+#   .\build.ps1 -Folder X    builds into build\X, for instance while an older version is being played
+param([switch]$SkipTests, [string]$Folder = "SyberAI-Tycoon")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $game = Join-Path $root "game"
 $godot = Join-Path $root "tools\godot\Godot_v4.8-stable_win64_console.exe"
-$out = Join-Path $root "build\SyberAI-Tycoon"
+$out = Join-Path $root "build\$Folder"
 $work = Join-Path ([IO.Path]::GetTempPath()) "aics-build-$PID"
 if (-not (Test-Path $godot)) { throw "Godot 4.8 is missing: see README.md, 'Building'." }
 New-Item -ItemType Directory -Force $work, $out | Out-Null
@@ -30,7 +31,9 @@ if (-not $SkipTests) {
     "tenants","audits","failures","blackouts","landlords","network","releases","extremes","skies",
     "chips","people_tasks","exchange","startups","evenings","decisions","sounds",
     "race","talking","robots","yourself","everyday","faraway","treaties","politics","arena","plans","hints",
-    "beyond","goodbyes","chatter","intruders","facades"
+    "beyond","goodbyes","chatter","intruders","facades",
+    "machines","spotlight","openness","exhibits","donations","commute","almanac",
+    "tours","faces","designs","press","dwelling","kin","tremor","tangles","earth","smooth","shared","bar","rich_life"
   # as many at a time as the processor has cores
   $most = [Math]::Max(2, [Math]::Min(12, [int]([Environment]::ProcessorCount / 2)))
   $jobs = @()
@@ -42,12 +45,15 @@ if (-not $SkipTests) {
   }
   # random players: whatever they press, no script may fail (a failing script can close the built game)
   $n = 0
-  foreach ($save in "v9-day-1500", "v7-day-1101", "v5-day-1200", "") {
+  foreach ($save in "v11-day-1500", "v10-day-1600", "v9-day-1500", "v7-day-1101", "v5-day-1200", "") {
     $n++
     while (@($jobs | Where-Object { -not $_.Process.HasExited }).Count -ge $most) { Start-Sleep -Milliseconds 100 }
     $open = if ($save) { "`"--open=$game\tests\old-saves\$save.db`"" } else { "" }
     $jobs += [pscustomobject]@{ Name = "monkey$n"; Process = (Start-Godot "monkey$n" "--headless res://tests/monkey.tscn -- $open --seed=$n --seconds=30 `"--data-dir=$work\monkey$n`"") }
   }
+  # every button on every page: the mouse has to reach it
+  while (@($jobs | Where-Object { -not $_.Process.HasExited }).Count -ge $most) { Start-Sleep -Milliseconds 100 }
+  $jobs += [pscustomobject]@{ Name = "reach"; Process = (Start-Godot "reach" "--headless res://tests/reach.tscn -- `"--open=$game\tests\old-saves\v11-day-1500.db`" `"--data-dir=$work\reach`"") }
   foreach ($j in $jobs) {
     $j.Process.WaitForExit()
     $ok = $j.Process.ExitCode -eq 0

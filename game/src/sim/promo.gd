@@ -24,11 +24,33 @@ const CLAIMS := {
 	"bold": {"name": "Bold", "hype": 1.45, "above": 7.0, "text": "It has to be clearly better than the others, or people will say so in a month."},
 	"wild": {"name": "It changes everything", "hype": 2.0, "above": 18.0, "text": "The front pages are yours. If it isn't true, they will be yours again."},
 }
+## The evening itself, when the founder decides what happens: five moments with
+## a few ways to go on. sure: points it always brings; else a chance to win or lose.
+const ACTS := {
+	"open": {"ask": "The lights go out. {n} people stop talking. You are standing behind the curtain.", "ways": {
+		"quiet": {"name": "Walk out slowly, and say nothing at first", "win": 8.0, "lose": -4.0, "good": "Nine seconds of silence. Then somebody in row four begins to clap, and all follow.", "bad": "Nine seconds of silence. Somebody coughs. Somebody asks whether it is broken."},
+		"joke": {"name": "Begin with a joke", "win": 10.0, "lose": -7.0, "good": "They laugh. Even the man from the bank laughs.", "bad": "Nobody laughs. You explain it. Now it is worse."},
+		"film": {"name": "Let a film run", "sure": 4.0, "good": "Two minutes of music and slow pictures. It is solid, and nobody remembers it."}}},
+	"demo": {"ask": "Now {product} has to show what it can do.", "ways": {
+		"live": {"name": "Live, with whatever happens", "win": 13.0, "lose": -12.0, "good": "It answers at once, and better than in every rehearsal. You try not to look surprised.", "bad": "It thinks. It thinks. It says good night. The screen goes dark."},
+		"guest": {"name": "Let somebody in the hall ask it something", "win": 15.0, "lose": -11.0, "good": "A girl of nine asks why the sea is salty. The answer is so beautiful that it is in the papers tomorrow.", "bad": "Somebody asks what it thinks of you. It is honest."},
+		"tape": {"name": "Recorded yesterday", "sure": 4.0, "good": "Everything works. A few people notice that the clock on the screen says Tuesday."}}},
+	"rivals": {"ask": "The big screen is empty. Do we talk about the others?", "ways": {
+		"numbers": {"name": "Show the measured numbers", "win": 9.0, "lose": -8.0, "good": "Our bar is the longest. You leave it there a little longer than necessary.", "bad": "Our bar isn't the longest. You go on to the next picture very quickly."},
+		"name": {"name": "Name {rival}, and smile", "win": 13.0, "lose": -13.0, "good": "The hall goes \"oooh\". Somewhere in the city a telephone rings.", "bad": "Everybody in the hall knows that {rival} is better. Now everybody knows that we know."},
+		"none": {"name": "Not a word about the others", "sure": 2.0, "good": "You talk about people, and what they do with it. That is never wrong."}}},
+	"claim": {"ask": "This is the sentence that will be in the papers tomorrow. In {days} days people will check it.", "ways": {}},
+	"end": {"ask": "The music becomes louder. There is time for one more sentence.", "ways": {
+		"today": {"name": "\"You can have it from today.\"", "sure": 6.0, "good": "Four hundred telephones light up in the dark. The servers groan."},
+		"team": {"name": "Bring the whole team onto the stage", "sure": 4.0, "good": "They are pale, tired and very proud. Somebody has brought the cat."},
+		"more": {"name": "\"And there is one more thing.\"", "win": 14.0, "lose": -6.0, "good": "You show for eleven seconds what is still being built. The hall is on its feet.", "bad": "You show for eleven seconds what is still being built. It isn't clear what it is."}}},
+}
+const ORDER := ["open", "demo", "rivals", "claim", "end"]
 const TRUTH := 35 # days until people compare the product with what was said
 const PAUSE := 180
 
 static func fresh() -> Dictionary:
-	return {"brand": 0.0, "ads": [], "show": {}, "shows": [], "later": [], "told": 0}
+	return {"brand": 0.0, "ads": [], "show": {}, "shows": [], "later": [], "told": 0, "stage": {}}
 
 static func of(w: Dictionary) -> Dictionary:
 	return w.get_or_add("promo", fresh())
@@ -104,7 +126,8 @@ static func why_not(w: Dictionary, product: int, venue: String) -> String:
 		return "There isn't enough cash for that."
 	return ""
 
-static func plan(w: Dictionary, product: int, venue: String, claim: String, speaker: int, days: int) -> String:
+## live: the player decides on the evening what happens.
+static func plan(w: Dictionary, product: int, venue: String, claim: String, speaker: int, days: int, live := false) -> String:
 	if not VENUES.has(venue) or not CLAIMS.has(claim) or days < 7 or days > 180:
 		return "Choose a different setting."
 	var err := why_not(w, product, venue)
@@ -115,7 +138,7 @@ static func plan(w: Dictionary, product: int, venue: String, claim: String, spea
 	var cost := venue_cost(w, venue)
 	Fin.post(w, "marketing", -cost)
 	Fin.record(w, "marketing", -cost, "Rent and technology for an evening on stage")
-	of(w).show = {"id": World.id(w), "product": product, "venue": venue, "claim": claim, "speaker": speaker, "day": int(w.day), "date": int(w.day) + days, "work": VENUES[venue].work, "work_done": 0.0}
+	of(w).show = {"id": World.id(w), "product": product, "venue": venue, "claim": claim, "speaker": speaker, "day": int(w.day), "date": int(w.day) + days, "work": VENUES[venue].work, "work_done": 0.0, "live": live}
 	return ""
 
 static func hands(w: Dictionary) -> float:
@@ -169,20 +192,146 @@ static func daily(w: Dictionary) -> void:
 	if o.show:
 		o.show.work_done = minf(o.show.work, o.show.work_done + hands(w))
 		if int(w.day) >= int(o.show.date):
-			_evening(w, o.show)
+			if o.show.get("live", false) and not Products.find(w, int(o.show.product)).is_empty():
+				_curtain(w, o.show)
+			else:
+				_evening(w, o.show)
+	elif o.get("stage", {}) and int(w.day) > int(o.stage.day) + 3: # nobody came out: the team does it without surprises
+		while o.stage:
+			var way := safe(w)
+			if play(w, way) != "":
+				break
 	for x in o.later.duplicate():
 		if int(w.day) >= int(x.day):
 			o.later.erase(x)
 			_truth(w, x)
 
-static func _evening(w: Dictionary, s: Dictionary) -> void:
+# ---------- decided on the stage ----------
+
+static func _curtain(w: Dictionary, s: Dictionary) -> void:
+	var o := of(w)
+	o.show = {}
+	var p := Products.find(w, int(s.product))
+	var other := {}
+	for r in w.rivals:
+		if r.alive and r.products.has(p.segment) and (other.is_empty() or Rivals.fit(r, p.segment) > Rivals.fit(other, p.segment)):
+			other = r
+	o["stage"] = {"show": s, "day": int(w.day), "act": 0, "sum": 0.0, "mood": 50.0, "log": [], "rival": other.get("name", "")}
+
+static func act_id(w: Dictionary) -> String:
+	var g: Dictionary = of(w).get("stage", {})
+	return ORDER[int(g.act)] if g and int(g.act) < ORDER.size() else ""
+
+static func vars(w: Dictionary) -> Dictionary:
+	var g: Dictionary = of(w).stage
+	var v: Dictionary = VENUES[g.show.venue]
+	return {"n": T.num(roundf(v.seats * outlook(w, g.show)[2][1] / 18.0)), "product": Products.find(w, int(g.show.product)).get("name", ""), "rival": g.rival, "days": TRUTH}
+
+## What can be done now: {way: {name, text, chance (-1: sure), why}}
+static func ways(w: Dictionary) -> Dictionary:
+	var id := act_id(w)
+	var out := {}
+	if id == "":
+		return out
+	var g: Dictionary = of(w).stage
+	if id == "claim":
+		for k in CLAIMS:
+			out[k] = {"name": CLAIMS[k].name, "text": CLAIMS[k].text, "chance": -1.0, "why": ""}
+		return out
+	for k in ACTS[id].ways:
+		var why := ""
+		var p := Products.find(w, int(g.show.product))
+		if k == "name" and g.rival == "":
+			why = "There is nobody else in this market."
+		if k == "today" and p.get("stage", "") != "live":
+			why = "It isn't finished."
+		if k == "more" and w.programs.is_empty() and Robots.of(w).project.is_empty() and Chips.of(w).project.is_empty():
+			why = "There is nothing else in the works."
+		out[k] = {"name": ACTS[id].ways[k].name, "text": "", "chance": chance(w, id, k), "why": why}
+	return out
+
+## How likely it goes well: the person, the product and the truth decide.
+static func chance(w: Dictionary, id: String, way: String) -> float:
+	if ACTS[id].ways[way].has("sure"):
+		return -1.0
+	var g: Dictionary = of(w).stage
+	var e := Staff.find(w, int(g.show.speaker))
+	var say: float = speech(e) / 100.0 if e else 0.2
+	var p := Products.find(w, int(g.show.product))
+	var m := Rnd.model(w, int(p.get("model", 0)))
+	var ready_: float = clampf(g.show.work_done / g.show.work, 0.0, 1.0)
+	var lead: float = Products.quality(w, p) - usual(w, p.segment) if p.get("stage", "") == "live" else -25.0
+	var c := 0.5
+	match way:
+		"quiet": c = 0.35 + 0.55 * say
+		"joke": c = 0.22 + 0.45 * say + Founder.of(w).fame / 500.0
+		"live": c = 0.12 + 0.42 * m.get("fine", 40.0) / 100.0 + 0.40 * ready_
+		"guest": c = 0.08 + 0.75 * Models.score(m.get("skills", {}).get("instruction", 20.0)) / 100.0
+		"numbers": c = 0.5 + lead / 24.0
+		"name":
+			var r := {}
+			for x in w.rivals:
+				if x.name == g.rival: r = x
+			c = 0.5 + (Products.quality(w, p) - Rivals.fit(r, p.segment)) / 20.0 if r and p.get("stage", "") == "live" else 0.1
+		"more": c = 0.55 + 0.3 * say
+	return clampf(c + (g.mood - 50.0) / 400.0, 0.05, 0.95)
+
+## What the team would do without the founder: nothing that can go wrong.
+static func safe(w: Dictionary) -> String:
+	var id := act_id(w)
+	if id == "claim":
+		return of(w).stage.show.claim
+	var all := ways(w)
+	for k in all:
+		if all[k].chance < 0.0 and all[k].why == "":
+			return k
+	return all.keys()[0]
+
+static func play(w: Dictionary, way: String) -> String:
+	var o := of(w)
+	var id := act_id(w)
+	if id == "":
+		return "No evening is planned."
+	var all := ways(w)
+	if not all.has(way):
+		return "Choose something to do."
+	if all[way].why != "":
+		return all[way].why
+	var g: Dictionary = o.stage
+	var line := ""
+	var good := true
+	if id == "claim":
+		g.show.claim = way
+		line = {"modest": "Friendly applause. The papers will have to look for a headline.", "honest": "People nod. Some of them write it down.", "bold": "A murmur goes through the rows.", "wild": "For a moment it is completely quiet. Then it is very loud."}[way]
+		g.mood = clampf(g.mood + {"modest": -4.0, "honest": 2.0, "bold": 9.0, "wild": 18.0}[way], 0.0, 100.0)
+	else:
+		var a: Dictionary = ACTS[id].ways[way]
+		good = all[way].chance < 0.0 or R.chance(w, all[way].chance)
+		var points: float = a.sure if a.has("sure") else (a.win if good else a.lose)
+		line = a.good if good else a.bad
+		g.sum += points
+		g.mood = clampf(g.mood + points * 2.6, 0.0, 100.0)
+		if id == "end" and way == "team":
+			for e in w.staff:
+				e.morale = minf(100.0, e.morale + 3.0)
+	g.log.append({"act": id, "way": way, "line": line, "good": good, "mood": g.mood})
+	g.act = int(g.act) + 1
+	if int(g.act) >= ORDER.size():
+		o.stage = {}
+		_evening(w, g.show, g)
+	return ""
+
+static func _evening(w: Dictionary, s: Dictionary, live := {}) -> void:
 	var o := of(w)
 	o.show = {}
 	var p := Products.find(w, int(s.product))
 	if p.is_empty():
 		return
 	var parts := outlook(w, s)
-	parts.append(["Luck", R.between(w, 0.0, 10.0), 10.0])
+	if live:
+		parts.append(["What happened on the stage", clampf(live.sum * 0.42, -16.0, 20.0), 20.0])
+	else:
+		parts.append(["Luck", R.between(w, 0.0, 10.0), 10.0])
 	var other := ""
 	if Rivals.alarm(w) > 0.15 and R.chance(w, 0.3):
 		var alive: Array = w.rivals.filter(func(r): return r.alive and r.products.has(p.segment))
@@ -217,6 +366,8 @@ static func _evening(w: Dictionary, s: Dictionary) -> void:
 		o.shows.pop_back()
 	o.told = 1 # the player hasn't seen it yet
 	Progress.award(w, "stage")
+	if live and points >= 90.0:
+		Progress.award(w, "showman")
 	World.news(w, "company" if points > 45.0 else "alert", "The evening for {name} was a triumph: {n} of 100 points." if points >= 72.0 else ("The evening for {name} went well: {n} of 100 points." if points > 45.0 else "The evening for {name} was a disappointment: {n} of 100 points."), {"name": p.name, "n": roundi(points)})
 
 ## A month later everybody has tried it.
@@ -248,4 +399,8 @@ static func hype(w: Dictionary, p: Dictionary) -> float:
 
 ## Everything together, for one product: how many more people choose it.
 static func pull(w: Dictionary, p: Dictionary) -> float:
-	return (1.0 + push(w, p.segment)) * (1.0 + hype(w, p)) * (1.0 + brand(w) / 260.0) * Social.pull(w)
+	# (asked hundreds of times a day: what isn't there costs nothing)
+	var gifts: float = Commons.leak(w, p) if w.get("commons", {}).get("given") else 1.0
+	if w.get("fund", {}).get("done"):
+		gifts *= Fund.reach(w)
+	return (1.0 + push(w, p.segment)) * (1.0 + hype(w, p)) * (1.0 + brand(w) / 260.0) * Social.pull(w) * gifts

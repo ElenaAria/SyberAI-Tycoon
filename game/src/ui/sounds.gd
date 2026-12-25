@@ -19,6 +19,18 @@ func play(kind: String) -> void:
 		_player.stream = _tones[kind]
 		_player.play()
 
+## The character of the models says something: a melody of syllables, not words.
+func speak(pitch: float, temper: String, long := 16) -> void:
+	if Game.settings.sounds and DisplayServer.get_name() != "headless":
+		_player.stream = Synth.wav(Synth.voice(pitch, temper, long))
+		_player.play()
+
+## The earth itself.
+func rumble() -> void:
+	if Game.settings.sounds and DisplayServer.get_name() != "headless":
+		_player.stream = Synth.wav(Synth.quake())
+		_player.play()
+
 ## The music follows what happens in the company.
 func follow() -> void:
 	if not Game.running():

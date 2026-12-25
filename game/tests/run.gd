@@ -24,7 +24,7 @@ func _ready() -> void:
 		if DirAccess.dir_exists_absolute(dir):
 			for f in DirAccess.get_files_at(dir):
 				DirAccess.remove_absolute(dir + "/" + f)
-	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS + LateTests.PARTS + EstateTests.PARTS + NextTests.PARTS:
+	for p in ["start", "books", "market", "people", "business", "autonomy", "saves", "damage", "words", "stages", "levels", "eras", "years"] + AiTests.PARTS + CampusTests.PARTS + EnergyTests.PARTS + LateTests.PARTS + EstateTests.PARTS + NextTests.PARTS + FreshTests.PARTS:
 		if part == "" or part == p:
 			var before := failed
 			if p in AiTests.PARTS:
@@ -39,6 +39,8 @@ func _ready() -> void:
 				Callable(EstateTests, p).call(self)
 			elif p in NextTests.PARTS:
 				Callable(NextTests, p).call(self)
+			elif p in FreshTests.PARTS:
+				Callable(FreshTests, p).call(self)
 			else:
 				call("test_" + p)
 			print("%s  %s" % ["ok   " if failed == before else "FAILED", p])
@@ -550,7 +552,7 @@ func test_words() -> void:
 	# every text the simulation can show is translated
 	var texts := {}
 	for table in [C.DEPTS, C.ROLES, C.TOPICS, C.SIZES, C.DATA_PLANS, C.SEGMENTS, C.REGIONS, C.PRICING, C.PRODUCT_KINDS, C.STRATEGY, C.ACHIEVEMENTS, C.DIFFICULTY, Contracts.KINDS, Events.LIST, Auto.AREAS,
-		Cloud.TRADES, Ops.PLANS, Net.LINKS, Chips.PARTS.focus, Chips.PARTS.area, Chips.PARTS.node, Chips.PARTS.clock, Chips.PARTS.memory, Tasks.KINDS, Stock.ASKS, Stock.OUTLOOK, Startups.KINDS, Promo.ADS, Promo.VENUES, Promo.CLAIMS, C.GPUS, Ai.SERVERS, Ai.NETS, Ai.SITES, Ai.DOMAINS, Ai.LICENCES, Ai.JOBS, Ai.ARCHS, Ai.CATEGORIES, Ai.METHODS, Ai.QUANTS, Ai.TIERS, Ai.SPEEDS, Ai.LIMITS, Ai.CAUSES, Ai.FIXES, Rnd.FUNDING, Build.ROOMS, Build.HOLES, Build.ITEMS, Build.BLUEPRINTS]:
+		Cloud.TRADES, Ops.PLANS, Net.LINKS, Chips.PARTS.focus, Chips.PARTS.area, Chips.PARTS.node, Chips.PARTS.clock, Chips.PARTS.memory, Tasks.KINDS, Stock.ASKS, Stock.OUTLOOK, Startups.KINDS, Promo.ADS, Promo.VENUES, Promo.CLAIMS, C.GPUS, Ai.SERVERS, Ai.NETS, Ai.SITES, Ai.DOMAINS, Ai.LICENCES, Ai.JOBS, Ai.ARCHS, Ai.CATEGORIES, Ai.METHODS, Ai.QUANTS, Ai.TIERS, Ai.SPEEDS, Ai.LIMITS, Ai.CAUSES, Ai.FIXES, Rnd.FUNDING, Build.ROOMS, Build.HOLES, Build.ITEMS, Build.BLUEPRINTS, Visits.LOOKS, Persona.TEMPERS, Facade.GLYPHS, Facade.PAGES, Facade.STYLES, Gazette.ANSWERS, Abode.GUESTS, Daughters.KINDS, Daughters.GOALS, Daughters.TRAITS, Nature.CHOICES]:
 		for k in table:
 			for f in ["name", "text", "does", "who", "field", "opens"]:
 				if table[k].has(f):
@@ -566,6 +568,21 @@ func test_words() -> void:
 				texts[x[f]] = true
 	for x in Cloud.LEVELS + Models.FAULTS:
 		texts[x] = true
+	for x in Abode.HOMES:
+		texts[x.name] = true
+		texts[x.text] = true
+	for k in Persona.TEMPERS:
+		for s in Persona.TEMPERS[k].hello: texts[s] = true
+		for m in Persona.MOMENTS[k]: texts[m[0]] = true
+		texts[Faces.SAMPLE[k]] = true
+	for list in Abode.EVENINGS.values() + Daughters.ASKS.values() + [Visits.TALKS, Gazette.LETTERS, Gazette.CARTOONS.values(), Mask.SHAPES.values(), Mask.EYES.values(), Mask.MOUTHS.values(), Mask.EXTRAS.values(), Crowd.DOING.values()]:
+		for s in list: texts[s] = true
+	for g in Abode.GUESTS.values():
+		texts[g.good] = true
+		texts[g.bad] = true
+	for s in Gazette.STORIES.values():
+		for h in s.heads: texts[h] = true
+		if s.text != "": texts[s.text] = true
 	for d in Crisis.LIST.values():
 		texts[d.name] = true
 		texts[d.text] = true
@@ -594,13 +611,17 @@ func test_words() -> void:
 	for e in Events.LIST.values():
 		texts[e.name + ": " + e.text] = true
 	# the parts that are newer than version 0.11 are read whole: every word in their tables that begins with a capital
-	for f in ["race", "talk", "robots", "founder", "life", "abroad", "pacts", "nation", "arena", "alumni", "social", "guard", "style"]:
+	for f in ["race", "talk", "robots", "founder", "life", "abroad", "pacts", "nation", "arena", "alumni", "social", "guard", "style", "crew", "commons", "museum", "fund", "ways", "chronicle"]:
 		var table: Dictionary = load("res://src/sim/%s.gd" % f).get_script_constant_map()
 		for k in table:
-			if k != "LANDS": # names of people
+			if not k in ["LANDS", "CITIES"]: # names of people and places
 				_gather(table[k], texts)
 	_gather(Look.NAMES, texts)
 	_gather(Crisis.RACE, texts)
+	_gather(Promo.ACTS, texts)
+	for a in Promo.ACTS.values():
+		for x in a.ways.values():
+			texts[x.name] = true # some begin with a quotation mark
 	_gather(Crisis.HACK, texts)
 	_gather(C.SPINOFFS.map(func(d): return d.about), texts)
 	# and every literal in the code that is shown
@@ -661,6 +682,12 @@ func test_words() -> void:
 					texts[m.get_string(1) + m.get_string(2)] = true
 	for k in ["auto", "world", "alert", "rivals", "models", "hosting", "/SyberAI Tycoon"]:
 		texts.erase(k)
+	for k in Gazette.STORIES.keys() + ["machines", "force", "Georgia", "Cambria", "Noto Serif", "Liberation Serif", "Times New Roman", "Sybi", "Momo", "Nubo", "Pixl", "Luma", "Bibo", "Tavi", "Zuzu"]: # keys, fonts and names
+		texts.erase(k)
+	for list in Daughters.NAMES.values():
+		for k in list: texts.erase(k)
+	for k in texts.keys():
+		if k.ends_with("\\"): texts.erase(k) # half of a sentence with quotation marks in it; the whole one is checked too
 	for k in ["Company performance", "Product quality", "Model capability", "Revenue", "Market potential", "Team quality", "Research progress", "Competitive position", "Founder", "Employees", "Engineering", "Training", "Evaluation"]:
 		texts[k] = true
 	for m in Staff.MOODS:
@@ -669,6 +696,8 @@ func test_words() -> void:
 	for s in texts:
 		if (letters.search(s) or short.search(s)) and not s.contains("%s") and not s in ["Northlight AI", "Kestane", "Kestane Desk"] and not T.table.has(s):
 			lost.append(s)
+	if lost and OS.get_cmdline_user_args().has("--lost"):
+		FileAccess.open(Game.data_dir + "/lost.json", FileAccess.WRITE).store_string(JSON.stringify(lost, "\n"))
 	ok(lost.is_empty(), "%d texts have no Turkish" % lost.size())
 	if lost:
 		var out := FileAccess.open(Game.data_dir + "/missing-tr.json", FileAccess.WRITE)

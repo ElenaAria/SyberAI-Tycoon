@@ -20,7 +20,7 @@ static func hosting(app: App, w: Dictionary) -> Control:
 		Ui.figures([["Requests a day", T.short(requests), T.t("{n} tokens", {"n": T.short(requests * Ai.TOKENS_PER_REQUEST)})], ["Uptime this month", T.pct(Hosting.uptime(w) / 100.0, 2), T.t("{n} open outages", {"n": open.size()}) if open else T.t("no outage"), Ui.INK if Hosting.uptime(w) > 99.0 else Ui.BAD], ["Answer time", "%d ms" % roundi(wait / requests) if requests > 0.0 else "–", T.t("on average")],
 			["Computing needed", T.t("{n} units", {"n": T.dec(s.need, 1)}), T.t("short by {n}", {"n": T.pct(s.shortage)}) if s.shortage > 0.005 else T.t("fully served")], ["Hosting cost a month", T.money(Hosting.month_cost(w) + Infra.edge_month(w)), T.t("without computing")]])], 16)
 	for o in open:
-		page.add_child(_outage(w, o))
+		page.add_child(_outage(app, w, o))
 	if w.deployments.is_empty():
 		page.add_child(Ui.section("Nothing is deployed", [Ui.para("Launch a product, or deploy a model yourself: its service then appears here.")]))
 	for d in w.deployments:
@@ -35,7 +35,7 @@ static func hosting(app: App, w: Dictionary) -> Control:
 	page.add_child(Screens.two(Ui.section("Requests a month", [Chart.lines(Screens.one("Requests a month", h.map(func(x): return x.requests)), Screens.month_labels(h), T.short, 140.0)]), Ui.section("Uptime", [Chart.lines(Screens.one("Uptime", h.map(func(x): return x.uptime), Ui.SERIES[2]), Screens.month_labels(h), func(v): return T.pct(v / 100.0), 140.0)])))
 	var past: Array = w.outages.filter(func(o): return o.state != "open")
 	past.reverse()
-	page.add_child(Ui.section("Earlier outages", [Ui.table([["Service", 1.3], ["Cause", 1.8], ["Began", 1.1], ["Lasted", 0.8, true], ["Requests lost", 0.9, true], ["Ended by", 1.4]], past.slice(0, 12).map(func(o): return [o.name, Ai.CAUSES[o.cause].name, T.day(int(o.day)), T.t("{n} days", {"n": maxi(1, int(o.ended) - int(o.day))}), T.short(o.lost), Ai.FIXES[o.fix].name if o.fix != "" else "The infrastructure team"]), "No outage so far.")]))
+	page.add_child(Ui.section("Earlier outages", [Ui.table([["Service", 1.3], ["Cause", 1.8], ["Began", 1.1], ["Lasted", 0.8, true], ["Requests lost", 0.9, true], ["Ended by", 1.4]], past.slice(0, 12).map(func(o): return [o.name, Ai.CAUSES[o.cause].name, T.day(int(o.day)), T.t("{n} days", {"n": maxi(1, int(o.ended) - int(o.day))}), T.short(o.lost), {"": "The infrastructure team", "hand": "You, with your own hands"}.get(o.fix, Ai.FIXES.get(o.fix, {}).get("name", ""))]), "No outage so far.")]))
 	return page
 
 static func _shares(w: Dictionary, s: Dictionary) -> Array:
@@ -49,8 +49,8 @@ static func _shares(w: Dictionary, s: Dictionary) -> Array:
 	out.append(Ui.meter("Training" if Rnd.training_wanted(w) else "Free", T.t("{n} units", {"n": T.dec(s.training, 1)}), s.training / all, Ui.SERIES[2]))
 	return out
 
-static func _outage(w: Dictionary, o: Dictionary) -> Control:
-	var acts := []
+static func _outage(app: App, w: Dictionary, o: Dictionary) -> Control:
+	var acts := [Ui.row([Ui.disabled(Ui.button("Repair it yourself", func(): Patch.open(app, w, "service", int(o.id), o.name)), Cables.why_not(w)), Ui.soft("A cupboard full of cables, and you. It works at once when you find the way."), Ui.text(T.t("free"), {}, 14, Ui.SOFT)])]
 	for k in Ai.FIXES:
 		var cost := Hosting.fix_cost(w, o, k)
 		acts.append(Ui.row([Ui.disabled(Ui.button(Ai.FIXES[k].name, func(): Game.act(Hosting.fix(w, int(o.id), k), "The service is running again."), "main" if k == "cloud" else ""), "You already tried that." if o.tried.has(k) else ""), Ui.soft(Ai.FIXES[k].text), Ui.text(T.money(cost) if cost > 0.0 else T.t("free"), {}, 14, Ui.SOFT)]))

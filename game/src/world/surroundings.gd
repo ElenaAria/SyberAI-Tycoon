@@ -3,6 +3,7 @@ extends Node3D
 ## Everything around the building: the land and its borders, road, parked
 ## cars, trees, neighbours, sun and sky.
 
+var spared: Array = [] # [[kind, x, wide]]: see Town.sites()
 var sun: DirectionalLight3D
 var env: Environment
 var lights := [] # one lamp for each room, for the evening
@@ -133,7 +134,7 @@ func show_land(c: Dictionary) -> void:
 		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false):
 			for cell in Campus.cells_of(i.kind, i.x, i.z, 0, i.rot):
 				out[cell] = true
-	var key := str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys())) + terrain + (season + str(white) if terrain == "" else "")
+	var key := str(spared) + str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys())) + terrain + (season + str(white) if terrain == "" else "")
 	if key == _made:
 		return
 	_made = key
@@ -579,6 +580,9 @@ static func _tree_mesh(k: int, how := "") -> ArrayMesh:
 func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionary, parking: float, gates: Array) -> void:
 	var spots := [[], [], [], []]
 	var add := func(x: float, z: float):
+		for q in spared: # something of the foundation stands there
+			if absf(x - q[1]) < q[2] / 2.0 + 3.0 and z > road_z - 28.0 and z < road_z:
+				return
 		spots[3 if terrain == "snow" else r.randi() % 4].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.85, 1.35)), Vector3(x, 0, z)))
 	for k in b.size.x / 7: # behind the building
 		add.call(b.position.x + 3.0 + k * 7.0 + r.randf() * 2.0, b.position.y - 2.5 - r.randf() * 3.0)

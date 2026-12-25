@@ -17,8 +17,8 @@ static func hud(app: App, w: Dictionary) -> Control:
 		right.offset_top = 14
 		right.offset_right = -14
 		root.add_child(right)
-	app.world.rig.inset = Vector2(212.0 if b.on else (400.0 if _office(app) else 450.0), 330.0 if right != null else 0.0)
-	app.world.rig.low = 226.0 if b.on else 74.0
+	app.world.rig.inset = Vector2(0.0 if b.on else (188.0 if _office(app) else 238.0), 330.0 if right != null else 0.0)
+	app.world.rig.low = 226.0 if b.on else 150.0
 	app.world.rig.high = (132.0 if b.on else 62.0) + (app.guide.height() if app.guide else 0.0) # below the floor switch
 	app.lift_messages(app.world.rig.low + 18.0)
 	var low: Control = _tools(app, w) if b.on else _bar(app, w)
@@ -73,23 +73,21 @@ static func _facts(app: App, w: Dictionary) -> Control:
 	var clock := "%02d:%02d" % [int(hour), int(fmod(hour, 1.0) * 6.0) * 10]
 	var rows := [Ui.row([Ui.grow(_places(app, w)), Ui.text(clock, {}, 14, Ui.SOFT)])]
 	rows.append(_sky(w, app.world.place))
-	rows.append_array(_office_facts(app, w) if app.world.place == 0 else _branch_facts(app, w, Centre.find(w, app.world.place)) if _office(app) else _centre_facts(app, w, Centre.find(w, app.world.place)))
+	rows.append_array(Nest.facts(app, w) if app.world.place == Abode.HERE else _office_facts(app, w) if app.world.place == 0 else _branch_facts(app, w, Centre.find(w, app.world.place)) if _office(app) else _centre_facts(app, w, Centre.find(w, app.world.place)))
 	return _glass(rows, 250.0, 5)
 
 const SKY := {"clear": "Sunny", "cloud": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow", "sand": "Sandstorm", "heat": "Heat wave", "calm": "Under the ground", "space": "In orbit", "moon": "On the Moon", "sea": "Under the sea"}
 
 static func _sky(w: Dictionary, p: int) -> Control:
-	var r: String = w.co.region if p == 0 else Energy.clime(Centre.find(w, p))
+	var r: String = w.co.region if p <= 0 else Energy.clime(Centre.find(w, p))
 	var kind := Energy.weather(r, int(w.day))
 	return _line("Weather" if kind != "calm" else "Surroundings", "%s, %s" % [T.t(SKY[{"deep": "sea", "orbit": "space", "moon": "moon"}.get(r, kind)]), T.degrees(Energy.outside(r, int(w.day)))], Ui.AMBER if kind in ["storm", "heat", "sand"] else Ui.INK)
 
 ## The name of the building, or a list of all of them once the company has several.
 static func _places(app: App, w: Dictionary) -> Control:
 	var others: Array = Centre.open(w) + Abroad.ready(w)
-	if others.is_empty():
-		return Ui.strong(Infra.office(w).name, {}, 16)
 	var names := {}
-	for p in [0] + others.map(func(s): return int(s.id)):
+	for p in [0] + others.map(func(s): return int(s.id)) + [Abode.HERE]:
 		names[p] = Centre.title(w, p)
 	var pick := Ui.pick(names, app.world.place, func(p): app.visit(p))
 	pick.custom_minimum_size.x = 168
@@ -117,7 +115,7 @@ static func _office_facts(app: App, w: Dictionary) -> Array:
 
 ## Desks and offices, at home or abroad; not a data centre.
 static func _office(app: App) -> bool:
-	return app.world.place == 0 or Abroad.is_branch(Game.w, app.world.place)
+	return app.world.place <= 0 or Abroad.is_branch(Game.w, app.world.place)
 
 static func _branch_facts(app: App, w: Dictionary, b: Dictionary) -> Array:
 	var team := Centre.crew(w, int(b.id))
@@ -169,10 +167,10 @@ static func _floors(app: App) -> Control:
 	var v: WorldView = app.world
 	var c := v.shown()
 	var floors := Campus.floors(c)
-	var allowed: int = Build.FLOORS[mini(int(Game.w.co.stage), Build.FLOORS.size() - 1)] if v.builder.on else 0
+	var allowed: int = Campus.most_floors(c, int(Game.w.co.stage)) if v.builder.on else 0
 	var name := Ui.text(floor_name(v.level, floors + (1 if v.builder.on and floors < allowed else 0)), {}, 15, Ui.INK, Ui.bold)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var more := "Higher floors open at a later company stage." if v.builder.on and floors < Build.FLOORS[-1] else "There is nothing higher."
+	var more := "Higher floors open at a later company stage." if v.builder.on and v.place != Abode.HERE and floors < Build.FLOORS[-1] else "There is nothing higher."
 	var rows := [Ui.row([
 		Ui.disabled(_press(app, "down", "One floor down (Page Down)", func(): v.set_level(v.level - 1), false, false, true), "" if v.level > 0 else "This is the lowest floor."),
 		Ui.grow(name),
@@ -182,18 +180,23 @@ static func _floors(app: App) -> Control:
 static func _line(name: String, value: String, color := Ui.INK) -> Control:
 	return Ui.row([Ui.grow(Ui.text(name, {}, 13, Ui.SOFT)), Ui.text(value, {}, 13, color, Ui.bold)], 8)
 
+static func _hint(b: Button, text: String) -> Button:
+	b.tooltip_text = T.t(text)
+	return b
+
 static func _bar(app: App, w: Dictionary) -> Control:
 	var v: WorldView = app.world
 	return _glass([Ui.row([
-		_press(app, "build", "Build", func(): app.start_building(), false, true),
+		_press(app, "build", "Build" if v.place != Abode.HERE else "Furnish it", func(): app.start_building(), false, true),
 		_press(app, "wall", "Low walls", func(): v.building.low = not v.building.low; v.building.refresh(); app.redraw(), v.building.low),
 		_press(app, "heat", "Temperature", func(): v.heat = not v.heat; v.show_heat(); app.redraw(), v.heat) if Energy.place(w, v.place).get("halls", []) else null,
-		_press(app, "view", "Whole building", func(): v.rig.look_at_land(v.shown(), false)),
-		_press(app, "photo", "Photo mode (F)", func(): app.take_photos(), false, false, true),
-		Ui.text("W A S D or pull the ground to move, right button to turn, wheel to zoom", {}, 13, Ui.FAINT) if app.size.x >= 1300.0 else null].filter(func(x): return x != null), 8)])
+		_hint(_press(app, "view", "Whole building", func(): v.rig.look_at_land(v.shown(), false)), "W A S D or pull the ground to move, right button to turn, wheel to zoom"),
+		_press(app, "photo", "Photo mode (F)", func(): app.take_photos(), false, false, true)].filter(func(x): return x != null), 8)])
 
 static func _inspect(app: App, w: Dictionary) -> Control:
 	var v: WorldView = app.world
+	if v.place == Abode.HERE:
+		return Nest.inspect(app, w)
 	var id := int(v.chosen.id)
 	match v.chosen.kind:
 		"person":
@@ -206,7 +209,6 @@ static func _inspect(app: App, w: Dictionary) -> Control:
 			return _glass([Ui.row([Ui.face(int(e.look), 44.0, Color(Crowd.SHIRTS.get(e.dept, "7a8088"))), Ui.col([Ui.strong(e.name, {}, 16), Ui.soft(Staff.title(e), {}, 13)], 0)], 12),
 				Ui.row([Ui.chip(v.crowd.doing(id), Ui.SERIES[1])]), Ui.para(job[0], job[1], 14), Ui.rule(),
 				Ui.meter("Performance", T.dec(e.performance, 0), e.performance / 100.0, Ui.score_color(e.performance)), Ui.meter("Morale", T.dec(e.morale, 0), e.morale / 100.0, Ui.score_color(e.morale)), Ui.meter("Workload", T.pct(e.workload), e.workload / 1.5, Ui.SERIES[1]),
-				Ui.field("Task", Board.choose(w, e)) if e.role != "ceo" else Ui.gap(0),
 				_line("Floor", floor_name(v.crowd.floor_of(id), 99)),
 				_line("Comfort at the desk", T.dec(desk.get("comfort", 0.0), 0) if desk else T.t("no desk")) if v.place == 0 else _line("Works at", Centre.title(w, v.place)),
 				Ui.row([Ui.button("Employee page", func(): app.go("person", id)), Ui.button("Back to the office", func(): Game.act(Centre.post(w, id, 0))) if v.place != 0 else Ui.button("Choose a desk" if not picking else "Click on a desk", func(): app.ui_state["give_desk"] = 0 if picking else id; app.redraw(), "main" if picking else "")], 8)], 300.0)
@@ -321,15 +323,18 @@ static func _tools(app: App, w: Dictionary) -> Control:
 	var b: Builder = app.world.builder
 	var tabs := Ui.row([], 6)
 	var free := app.size.x - 272.0
+	var home: bool = app.world.place == Abode.HERE
 	for t in TOOLS:
+		if home and t[0] == "print":
+			continue
 		tabs.add_child(_press(app, t[0], t[1], func():
-			var first: String = ({"room": "office", "hole": "door", "item": "desk", "print": "office4", "looks": "wall"} if _office(app) else {"room": "server", "hole": "door", "item": "pod", "print": "dc16", "looks": "wall"}).get(t[0], "")
+			var first: String = {"room": "living", "hole": "door", "item": "bed", "looks": "wall"}.get(t[0], "") if home else ({"room": "office", "hole": "door", "item": "desk", "print": "office4", "looks": "wall"} if _office(app) else {"room": "server", "hole": "door", "item": "pod", "print": "dc16", "looks": "wall"}).get(t[0], "")
 			b.choose(t[0], first), b.tool == t[0], false, free < 980.0 and b.tool != t[0]))
 	tabs.add_child(Ui.space())
 	tabs.add_child(Ui.disabled(_press(app, "undo", "Undo", b.undo, false, false, free < 1150.0), "" if b._undo else "There is nothing to undo."))
 	tabs.add_child(Ui.disabled(_press(app, "redo", "Redo", b.redo, false, false, free < 1150.0), "" if b._redo else "There is nothing to redo."))
 	var shelf := Ui.row([], 8)
-	var stage := int(w.co.stage)
+	var stage := int(w.co.stage) if not home else 99
 	var rate: float = w.cfg.costs
 	match b.tool:
 		"room":
@@ -343,10 +348,10 @@ static func _tools(app: App, w: Dictionary) -> Control:
 				var h: Dictionary = Build.HOLES[k]
 				shelf.add_child(_card(app, h.name, T.money(h.price * rate), h.text, func(): b.choose("hole", k), b.option == k, "", func(c, box): _paint_hole(c, box, k)))
 		"item":
-			var here := Build.GROUPS.keys().filter(func(g): return g != "dc" if _office(app) else not g in ["work", "meet"])
+			var here := Build.GROUPS.keys().filter(func(g): return g in ["home", "rest", "decor", "garden", "work", "way"] if home else g not in ["dc", "home"] if _office(app) else not g in ["work", "meet", "home"])
 			var group: String = app.ui_state.get("shelf", "work")
 			if not group in here:
-				group = "work" if _office(app) else "dc"
+				group = "home" if home else "work" if _office(app) else "dc"
 			var names := {}
 			for g in here:
 				names[g] = Build.GROUPS[g]
@@ -354,7 +359,7 @@ static func _tools(app: App, w: Dictionary) -> Control:
 			for k in Build.ITEMS:
 				var i: Dictionary = Build.ITEMS[k]
 				if i.group == group and not i.get("fixed", false) and Campus.belongs(b.draft, i) and _on_shelf(i):
-					shelf.add_child(_card(app, i.name, T.money(i.price), i.text, func(): b.choose("item", k), b.option == k, Campus.offered(w, i), func(c, box): _paint_item(c, box, k)))
+					shelf.add_child(_card(app, i.name, T.money(i.price), i.text, func(): b.choose("item", k), b.option == k, Campus.offered(w, i) if not home else "", func(c, box): _paint_item(c, box, k)))
 			app.thumbs.ask(Build.ITEMS.keys())
 		"print":
 			var set_: String = app.ui_state.get("prints", "wing")
@@ -494,14 +499,18 @@ static func _paint_print(c: Control, box: Rect2, p: Dictionary) -> void:
 
 static func _bill(app: App, w: Dictionary) -> Control:
 	var b: Builder = app.world.builder
+	var home: bool = app.world.place == Abode.HERE
+	var cash: float = w.abode.purse if home else w.fin.cash
 	# what matters most stays on top and in view, however long the bill gets
 	var top := [Ui.strong("Building plan", {}, 16)]
 	if b.dirty():
-		top.append(Ui.row([Ui.grow(Ui.strong("Together")), Ui.strong(T.money(b.bill.total), {}, 17, Ui.INK if w.fin.cash >= b.bill.total else Ui.BAD)]))
+		top.append(Ui.row([Ui.grow(Ui.strong("Together")), Ui.strong(T.money(b.bill.total), {}, 17, Ui.INK if cash >= b.bill.total else Ui.BAD)]))
+	if home:
+		top.append(_line("Your own purse", T.money(cash)))
 	if b.trouble:
 		top.append(Ui.para(b.trouble[0], b.trouble[1], 13, Ui.BAD))
-	elif b.dirty() and w.fin.cash < b.bill.total:
-		top.append(Ui.para("There isn't enough cash for that.", {}, 13, Ui.BAD))
+	elif b.dirty() and cash < b.bill.total:
+		top.append(Ui.para("There isn't enough cash for that." if not home else "Your own purse isn't full enough for that.", {}, 13, Ui.BAD))
 	top.append(Ui.row([Ui.disabled(Ui.button("Order the work", func(): app.finish_building(), "main"), "" if b.dirty() else "Change something first."), Ui.button("Leave", func(): app.leave_building())], 8))
 	top.append(Ui.rule())
 	var rows := []
@@ -510,11 +519,16 @@ static func _bill(app: App, w: Dictionary) -> Control:
 		rows.append_array(pick)
 		rows.append(Ui.rule())
 	if app.world.level == Campus.floors(b.draft):
-		rows.append(Ui.soft("Nothing stands here yet. Draw a room over the rooms below; the first one gets stairs.", {}, 13) if app.world.level < int(Build.FLOORS[mini(int(w.co.stage), Build.FLOORS.size() - 1)]) else Ui.soft("This is the roof: the place for solar panels.", {}, 13))
+		rows.append(Ui.soft("Nothing stands here yet. Draw a room over the rooms below; the first one gets stairs.", {}, 13) if app.world.level < Campus.most_floors(b.draft, int(w.co.stage)) else Ui.soft("This is the roof: the place for solar panels.", {}, 13))
 	elif b.bill.lines.is_empty():
 		rows.append(Ui.soft("Nothing is changed yet. You pay when you order the work, and not before.", {}, 13))
 	var after := Campus.measure(b.draft) if b.dirty() and b.draft.items.size() < 400 else {}
-	if not _office(app):
+	if home:
+		var then := Abode.judge(b.draft)
+		rows.append(_line("Cosiness", "%s → %s" % [T.dec(Abode.cosy(w), 0), T.dec(then.cosy, 0)] if b.dirty() else T.dec(then.cosy, 0)))
+		if then.missing:
+			rows.append(Ui.soft("Still missing: {what}", {"what": ", ".join(then.missing.map(func(k): return T.t(Build.ITEMS[k].name)))}, 12))
+	elif not _office(app):
 		var now: Dictionary = Centre.find(w, app.world.place).fx
 		var then := after if after else (Campus.measure(b.draft) if b.dirty() else now)
 		rows.append(_line("Room for graphics cards", "%s → %s" % [T.num(Centre.powered(now) * Build.RACK_CARDS), T.num(Centre.powered(then) * Build.RACK_CARDS)] if b.dirty() else T.num(Centre.powered(now) * Build.RACK_CARDS)))
@@ -532,7 +546,7 @@ static func _bill(app: App, w: Dictionary) -> Control:
 		rows.append(Ui.rule())
 	for l in b.bill.lines:
 		rows.append(Ui.row([Ui.grow(Ui.text(l[0], l[1], 13, Ui.SOFT)), Ui.text(("+" if l[2] < 0.0 else "") + T.money(absf(l[2])), {}, 13, Ui.INK if l[2] > 0.0 else Ui.GOOD)], 6))
-	if b.tool == "select" and not pick:
+	if b.tool == "select" and not pick and not home:
 		rows.append(Ui.rule())
 		rows.append(Ui.strong("Land next door", {}, 14))
 		if b.draft.offers.is_empty():
@@ -573,10 +587,10 @@ static func _picked(app: App, w: Dictionary) -> Array:
 			if r:
 				var kinds := {}
 				for k in Build.ROOMS:
-					if Campus.belongs(b.draft, Build.ROOMS[k]) and (int(Build.ROOMS[k].stage) <= int(w.co.stage) or k == r.kind):
+					if Campus.belongs(b.draft, Build.ROOMS[k]) and (int(Build.ROOMS[k].stage) <= int(w.co.stage) or k == r.kind or app.world.place == Abode.HERE):
 						kinds[k] = Build.ROOMS[k].name
 				return [Ui.strong("{room}, {n} m²", {"room": Campus.label(b.draft, r), "n": r.cells.size()}, 14),
-					Ui.field("Kind of room", Ui.pick(kinds, r.kind, func(k): b.change(func(c): return Campus.set_kind(c, id, k, int(w.co.stage))))),
+					Ui.field("Kind of room", Ui.pick(kinds, r.kind, func(k): b.change(func(c): return Campus.set_kind(c, id, k, int(w.co.stage) if app.world.place != Abode.HERE else 99)))),
 					Ui.field("Name", Ui.entry(r.name, func(s): b.rename(id, s), "From its use")),
 					Ui.field("Colour of the walls", _swatches(r.get("paint", ""), func(k): b.change(func(c): return Style.paint(c, id, k)))),
 					Ui.field("What is on the floor", Ui.pick(Style.TILES, r.get("tiles", ""), func(k): b.change(func(c): return Style.lay(c, id, k)))),

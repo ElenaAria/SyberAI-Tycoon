@@ -17,7 +17,7 @@ static func value(w: Dictionary) -> float:
 	var income: float = Products.mrr(w) + Contracts.monthly(w) + Cloud.month(w) * 0.7
 	var before: float = h[-6].mrr if h.size() >= 6 else (h[0].mrr if h.size() > 0 else 0.0)
 	var v: float = value_of(income, before, w.fin.cash, Rnd.best_capability(w), w.staff.size())
-	return maxf(50000.0, (v + Fin.equipment(w) * 0.4) * World.mod(w, "invest") * (0.85 + w.co.reputation / 330.0) - Fin.debt(w))
+	return maxf(50000.0, (v + Fin.equipment(w) * 0.4 + Daughters.worth(w) * 0.8) * World.mod(w, "invest") * (0.85 + w.co.reputation / 330.0) - Fin.debt(w))
 
 static func founder(w: Dictionary) -> float:
 	return w.invest.owners["Founder"]

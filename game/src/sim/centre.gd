@@ -27,6 +27,8 @@ static func find(w: Dictionary, id: int) -> Dictionary:
 static func plan(w: Dictionary, place: int) -> Dictionary:
 	if place == 0:
 		return w.campus
+	if place == Abode.HERE:
+		return Abode.of(w).plan
 	var s := find(w, place)
 	return s.plan if s and s.ready else {}
 
@@ -36,6 +38,8 @@ static func open(w: Dictionary) -> Array:
 static func title(w: Dictionary, place: int) -> String:
 	if place == 0:
 		return T.t(Infra.office(w).name)
+	if place == Abode.HERE:
+		return T.t("At home")
 	var s := find(w, place)
 	if s and s.kind == "branch":
 		return "%s, %s" % [T.t(Abroad.SIZES[int(s.size)].name), T.t(C.REGIONS[s.region].name)]

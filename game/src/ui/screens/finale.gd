@@ -41,8 +41,7 @@ static func race(app: App, w: Dictionary) -> Control:
 	page.add_child(Ui.figures([["Ability", T.pct(r.go / 100.0, 1), T.t("about {n} more months", {"n": T.num(ceilf(days / 30.4))}) if days < 9000.0 else T.t("it stands still")], ["Understood", T.pct(u), T.t("of what it can do"), Ui.score_color(u * 110.0)], ["If you let it out today", understood_word(w), T.t("that is only a guess")], ["Trust in the project", T.dec(r.trust, 0), T.t("of 100"), Ui.score_color(r.trust)], ["Spent so far", T.money(r.spent), ""]]))
 	var set_ := [Ui.field("Pace", Ui.pick(Screens.names(Race.PACE), r.pace, func(k): Game.act(Race.set_pace(w, k))), Race.PACE[r.pace].text),
 		Ui.field("People who try to understand it, %", Ui.number(r.care * 100.0, 0, 80, 5, func(v): Game.act(Race.set_care(w, v / 100.0))), "The others make it more able. Whoever only does that builds something nobody understands."),
-		Ui.field("Money a month", Ui.number(r.money, 0, 1e12, maxf(50000.0, snappedf(Race.need(w) * 0.1, 50000.0)), func(v): Game.act(Race.set_money(w, v))), T.t("A project of this size runs well with {n}. Twice as much helps less than you think.", {"n": T.money(Race.need(w))})),
-		Ui.row([Ui.button("Give people the task", func(): app.go("tasks"), "link")])]
+		Ui.field("Money a month", Ui.number(r.money, 0, 1e12, maxf(50000.0, snappedf(Race.need(w) * 0.1, 50000.0)), func(v): Game.act(Race.set_money(w, v))), T.t("A project of this size runs well with {n}. Twice as much helps less than you think.", {"n": T.money(Race.need(w))}))]
 	page.add_child(Screens.two(left, Ui.section("How you run it", set_)))
 	var h: Array = r.history
 	if h.size() > 1:

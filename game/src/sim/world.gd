@@ -3,7 +3,7 @@ extends RefCounted
 ## One saved game: a plain dictionary. World.tick() moves it on by one day;
 ## the systems in this folder change it; nothing here touches the screen.
 
-const VERSION := 10
+const VERSION := 12
 
 static func create(opts: Dictionary) -> Dictionary:
 	var diff: Dictionary = C.DIFFICULTY[opts.get("difficulty", "standard")]
@@ -23,6 +23,8 @@ static func create(opts: Dictionary) -> Dictionary:
 		"datasets": [], "data_jobs": [], "data_offers": [], "runs": [], "benchmarks": [], "deployments": [], "outages": [], "api_stats": [], "transactions": [],
 		"campus": {}, "news": [], "guide": {"on": bool(opts.get("guide", false)), "step": 0, "seen": [], "base": {}}, "timeline": [], "weeks": [], "awards": {}, "stats": {"projects": 0, "failed": 0, "contracts": 0, "stable": 0},
 	}
+	w.merge(_new_in_11())
+	w.merge(_new_in_12())
 	w.infra.regions = [region]
 	w.campus = Campus.shell(0, int(w.infra.desks))
 	w.rivals = Rivals.fresh(w)
@@ -117,87 +119,51 @@ static func month_label(day: int) -> String:
 
 # ---------- one day ----------
 
+## What happens in a day, one thing after the other. The running game does them a few at a
+## time, so that no picture has to wait for a whole day; tests and tools do them at once.
+static var DAILY := [
+	Era.daily, Founder.daily, Life.daily, Abroad.daily, Pacts.daily, Nation.daily, Arena.daily, Social.daily, Guard.daily, Crew.daily, Ways.daily,
+	Commons.daily, Fund.daily, Visits.daily, Nature.daily, Staff.daily, Rnd.daily, Data.daily, Models.daily, Infra.daily, Products.daily, Hosting.daily,
+	Ops.daily, Cloud.daily, Chips.daily, Robots.daily, Market.daily, Contracts.daily, Invest.daily, Stock.daily, Startups.daily, Promo.daily,
+	Crisis.daily, Race.daily, Fin.daily, _fades]
+static var WEEKLY := [
+	Staff.weekly, Life.weekly, Infra.weekly, Ops.weekly, Cloud.weekly, Net.weekly, Startups.weekly, Rivals.weekly, Contracts.weekly, Events.weekly,
+	Crisis.weekly, Guard.weekly, Crew.weekly, Persona.weekly, Abode.weekly, Auto.weekly, Gazette.weekly, _week]
+static var MONTHLY := [
+	Era.age, Rivals.monthly, Contracts.month, Cloud.monthly, Chips.monthly, Robots.monthly, Fin.close_month, Products.monthly, Hosting.monthly,
+	Models.monthly, Data.monthly, Staff.monthly, Invest.monthly, Stock.monthly, Race.monthly, Pacts.monthly, Album.monthly, Alumni.monthly,
+	Guard.monthly, Style.monthly, Commons.monthly, Persona.monthly, Abode.monthly, Daughters.monthly, Nature.monthly, Facade.monthly, Museum.monthly,
+	Fund.monthly, Nation.monthly, Progress.monthly, Energy.monthly, Chronicle.monthly, _markets]
+static var ALWAYS := [
+	Progress.check_stage, Auto.check_unlock]
+
 static func tick(w: Dictionary) -> void:
+	for s in steps(w):
+		s.call(w)
+
+## A new day begins: what is to be done in it. Empty when the company is gone.
+static func steps(w: Dictionary) -> Array:
 	if w.co.over != "":
-		return
+		return []
 	w.day = int(w.day) + 1
 	Era.use(w)
-	Era.daily(w)
-	Founder.daily(w)
-	Life.daily(w)
-	Abroad.daily(w)
-	Pacts.daily(w)
-	Nation.daily(w)
-	Arena.daily(w)
-	Social.daily(w)
-	Guard.daily(w)
-	Staff.daily(w)
-	Rnd.daily(w)
-	Data.daily(w)
-	Models.daily(w)
-	Infra.daily(w)
-	Products.daily(w)
-	Hosting.daily(w)
-	Ops.daily(w)
-	Cloud.daily(w)
-	Chips.daily(w)
-	Robots.daily(w)
-	Market.daily(w)
-	Contracts.daily(w)
-	Invest.daily(w)
-	Stock.daily(w)
-	Startups.daily(w)
-	Promo.daily(w)
-	Crisis.daily(w)
-	Race.daily(w)
-	Fin.daily(w)
-	w.co.reputation *= 0.99975 # fame fades unless it is earned again
+	var out: Array = DAILY.duplicate()
 	if int(w.day) % 7 == 0:
-		Staff.weekly(w)
-		Life.weekly(w)
-		Infra.weekly(w)
-		Ops.weekly(w)
-		Cloud.weekly(w)
-		Net.weekly(w)
-		Startups.weekly(w)
-		Rivals.weekly(w)
-		Contracts.weekly(w)
-		Events.weekly(w)
-		Crisis.weekly(w)
-		Guard.weekly(w)
-		Auto.weekly(w)
-		_week(w)
+		out.append_array(WEEKLY)
 	if is_month_end(int(w.day)):
-		Era.age(w)
-		Rivals.monthly(w)
-		Contracts.month(w)
-		Cloud.monthly(w)
-		Chips.monthly(w)
-		Robots.monthly(w)
-		Fin.close_month(w)
-		Products.monthly(w)
-		Hosting.monthly(w)
-		Models.monthly(w)
-		Data.monthly(w)
-		Staff.monthly(w)
-		Invest.monthly(w)
-		Stock.monthly(w)
-		Race.monthly(w)
-		Pacts.monthly(w)
-		Album.monthly(w)
-		Alumni.monthly(w)
-		Guard.monthly(w)
-		Style.monthly(w)
-		Nation.monthly(w)
-		Progress.monthly(w)
-		Energy.monthly(w)
-		w.auto.spent = 0.0
-		for id_ in w.market:
-			w.market[id_].history.append(Market.segment_share(w, id_).get("player", 0.0))
-			if w.market[id_].history.size() > 60:
-				w.market[id_].history.pop_front()
-	Progress.check_stage(w)
-	Auto.check_unlock(w)
+		out.append_array(MONTHLY)
+	out.append_array(ALWAYS)
+	return out
+
+static func _fades(w: Dictionary) -> void:
+	w.co.reputation *= 0.99975 # fame fades unless it is earned again
+
+static func _markets(w: Dictionary) -> void:
+	w.auto.spent = 0.0
+	for id_ in w.market:
+		w.market[id_].history.append(Market.segment_share(w, id_).get("player", 0.0))
+		if w.market[id_].history.size() > 60:
+			w.market[id_].history.pop_front()
 
 static func _week(w: Dictionary) -> void:
 	w.weeks.append({"day": w.day, "cash": w.fin.cash, "mrr": Products.mrr(w), "customers": Products.customers(w), "share": Market.player_share(w)})
@@ -227,8 +193,34 @@ static func migrate(w: Dictionary) -> Dictionary:
 		_to_9(w)
 	if int(w.version) < 10:
 		_to_10(w)
+	if int(w.version) < 11:
+		_to_11(w)
+	if int(w.version) < 12:
+		_to_12(w)
 	w.version = VERSION
 	return w
+
+static func _new_in_12() -> Dictionary:
+	return {"visits": Visits.fresh(), "persona": Persona.fresh(), "gazette": Gazette.fresh(), "abode": Abode.fresh(), "daughters": Daughters.fresh(), "nature": Nature.fresh()}
+
+## Version 12: guests at a rival's door, a face for the models, the weekly paper, the
+## founder's home, companies of the company, earthquakes and floods, and the globe.
+static func _to_12(w: Dictionary) -> void:
+	w.merge(_new_in_12())
+	w.nature.last = int(w.day) # nothing shakes on the first morning
+	w.abode.purse = maxf(4000.0, roundf(Founder.person(w).get("salary", 5000.0) * int(w.day) / 30.4 * 0.3 / 1000.0) * 1000.0) # what the founder saved so far
+	news(w, "company", "The game was updated: you can visit rivals, give your models a face, design your apps, read the weekly paper, live in a home of your own, found daughter companies, repair cables yourself and turn the globe. The earth can shake too.", {})
+
+static func _new_in_11() -> Dictionary:
+	return {"crew": Crew.fresh(), "commons": Commons.fresh(), "museum": Museum.fresh(), "fund": Fund.fresh(), "ways": Ways.fresh(), "chronicle": Chronicle.fresh()}
+
+## Version 11: models as colleagues, models for everybody, the museum, the foundation,
+## the way to work, a stage where the player decides, and the statistics of all years.
+static func _to_11(w: Dictionary) -> void:
+	w.merge(_new_in_11())
+	Campus.settle(w)
+	Chronicle.recall(w)
+	news(w, "company", "The game was updated: your models can work in the company, a model can be given to everybody, and there are a museum, a foundation, a better way to work, statistics of all years, and evenings on the stage that you decide yourself.", {})
 
 ## Version 10: former colleagues, social media, hackers and moles, the look of buildings, and markets that open after 2036.
 static func _to_10(w: Dictionary) -> void:
@@ -362,6 +354,10 @@ static func validate(w: Dictionary) -> String:
 				return "missing: " + k
 	if int(w.version) >= 10:
 		for k in ["alumni", "social", "guard"]:
+			if not w.has(k):
+				return "missing: " + k
+	if int(w.version) >= 11:
+		for k in ["crew", "commons", "museum", "fund", "ways", "chronicle"]:
 			if not w.has(k):
 				return "missing: " + k
 	if int(w.version) >= 2:

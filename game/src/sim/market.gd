@@ -100,10 +100,10 @@ static func early(w: Dictionary) -> float:
 	var start: float = World.level(w, "start")
 	return 1.0 + (start - 1.0) / pow(1.0 + Products.mrr(w) / C.EARLY, 1.5) if start > 1.0 else 1.0
 
-static func player_weight(w: Dictionary, p: Dictionary) -> float:
+static func player_weight(w: Dictionary, p: Dictionary, soon := -1.0) -> float:
 	var sales: float = 1.0 + 0.6 * Staff.eff(w, "sales")
 	var kind: Dictionary = C.PRODUCT_KINDS[p.kind]
-	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * early(w) * choice(w, p) * Promo.pull(w, p) * Abroad.pull(w) * Pacts.pull(w)
+	return appeal(Products.quality(w, p), p.segment, w.co.reputation, p.price / kind.worth) * Products.plan(p).win * kind.win * p.awareness * access(w) * language_reach(w, Rnd.model(w, int(p.model))) * sales * (0.8 + p.get("rep", 50.0) / 250.0) * (early(w) if soon < 0.0 else soon) * choice(w, p) * Promo.pull(w, p) * Abroad.pull(w) * Pacts.pull(w) * Persona.pull(w, p.segment) * Facade.pull(w, p)
 
 static func awareness_goal(w: Dictionary) -> float:
 	var push: float = Staff.out(w, "marketing") * World.mod(w, "marketing") + w.co.reputation / 22.0 + Products.customers(w) / 60000.0 + Promo.brand(w) / 25.0
@@ -138,6 +138,7 @@ static func daily(w: Dictionary) -> void:
 	var room := intake(w) / maxi(1, Products.live(w).size())
 	var aw := awareness_goal(w)
 	var split := Infra.split(w)
+	var soon := early(w)
 	var support: float = Staff.eff(w, "support") if w.depts.support.open else 0.35
 	if w.get("life", {}).get("night", false):
 		support = minf(1.0, support * 1.15)
@@ -178,7 +179,7 @@ static func daily(w: Dictionary) -> void:
 			p.month_lost += gone
 			p.lost = gone
 			pool += gone
-			var weight := player_weight(w, p)
+			var weight := player_weight(w, p, soon)
 			offer.append([p, weight, true])
 			total += weight
 		for o in offer:

@@ -360,7 +360,7 @@ static func newest(w: Dictionary) -> void:
 			if rate.net > 0.0:
 				Abroad.hire(w, int(b.id), "support", 1)
 	if not Nation.of(w).project.is_empty() and Nation.of(w).project.ask <= 0.0:
-		Nation.bid(w, Nation.of(w).project.value * 0.92)
+		Nation.bid(w, 0.92)
 	if stage >= Robots.STAGE and best:
 		var o := Robots.of(w)
 		if o.project.is_empty() and not Robots.open_kinds(w).is_empty() and (o.made.is_empty() or int(w.day) - int(o.made[-1].day) > 700):
@@ -382,6 +382,10 @@ static func newest(w: Dictionary) -> void:
 		Race.let_out(w, "share")
 	if not "--no13" in OS.get_cmdline_user_args():
 		_thirteen(w, spare)
+	if not "--no14" in OS.get_cmdline_user_args():
+		_fourteen(w, spare)
+	if not "--no15" in OS.get_cmdline_user_args():
+		_fifteen(w, spare)
 
 ## What came with version 0.13.
 static func _thirteen(w: Dictionary, spare: float) -> void:
@@ -418,3 +422,73 @@ static func _thirteen(w: Dictionary, spare: float) -> void:
 		Style.set_part(c, "sign", "board")
 		Style.set_part(c, "roof", "white")
 		Campus.build(w, c)
+
+## What came with version 0.14.
+static func _fourteen(w: Dictionary, spare: float) -> void:
+	for d in ["support", "software", "data", "legal"]:
+		if w.depts[d].open and w.depts[d].eff < 0.8:
+			var m := Crew.best(w, d)
+			var room: int = Crew.seats(w) - Crew.copies(w) + int(Crew.find(w, d).get("n", 0))
+			if m and room > 0 and Infra.split(w).shortage <= 0.0:
+				Crew.assign(w, d, int(m.id), mini(room, 6))
+	if w.crew.teams and not w.crew.word:
+		Crew.promise(w, true)
+	for m in w.models: # what is too old to sell still makes friends
+		if not m.retired and m.capability < Rnd.best_capability(w) - 4.0 and Commons.worth(w, m) > 0.35 and Commons.why_not(w, int(m.id)) == "":
+			Commons.give(w, int(m.id), "people")
+			break
+	if int(w.co.stage) >= 1 and spare > 4e5:
+		if not w.fund.open: Fund.found(w, w.co.name + " Foundation")
+		var few := "forest"
+		for k in Fund.WORKS:
+			if Fund.count(w, k) < Fund.count(w, few): few = k
+		Fund.set_aim(w, few)
+		Fund.set_gift(w, spare * 0.008)
+	if w.staff.size() > 20 and spare > 1e5:
+		Ways.set_bus(w, 2 if int(w.co.stage) >= 2 and spare > 2e6 else 1)
+	if spare > 3e7 * w.cfg.costs:
+		Ways.ask_metro(w)
+	if spare > 2e6:
+		Ways.set_drones(w, true)
+
+## What came with version 0.15.
+static func _fifteen(w: Dictionary, spare: float) -> void:
+	if not w.persona.on and w.models and spare > 5e4:
+		var best := "warm"
+		for k in Persona.TEMPERS:
+			if Products.live(w).reduce(func(a, p): return a + Persona.TEMPERS[k].likes.get(p.segment, 0.0), 0.0) > Products.live(w).reduce(func(a, p): return a + Persona.TEMPERS[best].likes.get(p.segment, 0.0), 0.0): best = k
+		Persona.adopt(w, {"name": "Sybi", "shape": "cat", "eyes": "big", "mouth": "smile", "extra": "antenna", "color": "8d79d6", "light": "eaf4ff", "temper": best, "pitch": 0.5})
+	if w.persona.on and not w.persona.sells:
+		Persona.sell_toys(w)
+	for p in Products.live(w):
+		if not p.has("look") and spare > 1e5:
+			Facade.use(w, int(p.id), Facade.proposal(w, p).merged({"a": "2a2f3a", "b": "ffffff"}, true))
+	if int(w.co.stage) >= 1 and spare > 3e5:
+		for r in w.rivals:
+			if Visits.why_not(w, r.id) == "":
+				Visits.begin(w, r.id)
+				for k in ["hall", "lab", "desks"]: Visits.look(w, k)
+				Visits.leave(w)
+				break
+	for k in range(Abode.HOMES.size() - 1, int(w.abode.size), -1):
+		if Abode.move(w, k) == "": break
+	Abode.invite(w, "team")
+	if spare > 1e6:
+		Abode.bonus(w, minf(Abode.most_bonus(w), Staff.payroll(w) * 0.2))
+	if Daughters.most(w) > w.daughters.list.size() and Daughters.capital(w, 0) < spare * 0.06:
+		var open := Daughters.open_kinds(w)
+		var kind: String = open[int(w.day) % open.size()]
+		Daughters.found(w, kind, Daughters.NAMES[kind][0], 0, 0)
+	for d in w.daughters.list:
+		if d.ask: Daughters.answer(w, int(d.id), d.ask.cost < spare * 0.04)
+		if int(d.red) > 1: Daughters.help(w, int(d.id), d.cost * 4.0)
+		if d.history.size() > 40: Daughters.set_goal(w, int(d.id), "earn")
+	if int(w.co.stage) >= 2 and spare > 2e6:
+		for k in ["steel", "wall"]:
+			if (Nature.steel_cost(w) if k == "steel" else Nature.wall_cost(w)) < spare * 0.05: Nature.improve(w, k)
+		Nature.insure(w, true)
+		Nature.drill(w)
+	if w.nature.warn: Nature.decide(w, "bags")
+	if w.gazette.issues and w.gazette.issues[0].answer == "": Gazette.answer(w, "explain")
+	for o in w.outages:
+		if o.state == "open" and w.founder.energy > 60.0: Cables.mend_service(w, int(o.id))

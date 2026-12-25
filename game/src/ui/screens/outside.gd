@@ -74,7 +74,7 @@ static func rival(app: App, w: Dictionary, id: String) -> Control:
 	if r.rep > w.co.reputation:
 		why.append(T.t("Customers trust its name more: {a} against {b}.", {"a": T.dec(r.rep, 0), "b": T.dec(w.co.reputation, 0)}))
 	if r.gpu > Infra.capacity(w):
-		why.append(T.t("It has {n} times your computing.", {"n": T.num(r.gpu / maxf(1.0, Infra.capacity(w)))}))
+		why.append(T.t("It has {n} times your computing.", {"n": T.dec(r.gpu / maxf(1.0, Infra.capacity(w)), 1)}))
 	var cheap: bool = r.products.keys().any(func(s): return Products.live(w).any(func(p): return p.segment == s and p.price > Market.worth(s) * r.products[s].price))
 	if cheap:
 		why.append(T.t("It asks for less than you in a market you share."))
@@ -84,7 +84,7 @@ static func rival(app: App, w: Dictionary, id: String) -> Control:
 	var rows := []
 	for s in r.products:
 		rows.append([C.SEGMENTS[s].name, T.num(r.products[s].customers), T.money(Market.worth(s) * r.products[s].price), T.pct(Market.segment_share(w, s).get(id, 0.0), 1)])
-	var acts := [Ui.button("All competitors", func(): app.go("rivals"))]
+	var acts := [Ui.button("All competitors", func(): app.go("rivals")), Ui.disabled(Ui.button("Visit them ({cost})", func(): app.take_tour(id), "main", {"cost": T.money(Visits.cost(w))}), Visits.why_not(w, id))]
 	if int(w.co.stage) >= 4:
 		acts.append(Ui.disabled(Ui.button("Buy for {price}", func(): app.confirm("Buy {name}?", "It costs {price}. Most of its customers come along in markets where you have a product.", "Buy the company", func():
 			if Game.act(Rivals.acquire(w, id)):

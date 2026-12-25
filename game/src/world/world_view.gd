@@ -6,14 +6,17 @@ extends Node3D
 
 signal picked(what: Dictionary) ## {kind: person | item | room | land | "", id}
 signal hovered(text: String)
+signal shook(force: float)
 signal levelled ## another floor is in view
 
+const PACE := [0.0, 1.0, 1.4, 2.4, 3.8] # how much faster people, cars and drones move at each speed
 const SHOWN_HOUR := 13.5 # at normal speed and faster, days are too short to watch: it stays a working day
 
 var building: Building
 var crowd: Crowd
 var walkers := Walkers.new() # robots and the cat
 var traffic := Traffic.new()
+var town := Town.new() # what the company changed around itself
 var photo := false # the camera is out: people move, but no day passes
 var _seen_rooms := -1 # rooms and purchases that were there when we last looked
 var _seen_buys := {}
@@ -25,6 +28,7 @@ var demo := false # behind the title: turns slowly, and nobody can click
 var chosen := {"kind": "", "id": 0}
 var hour := 10.0
 var racks := 0 # that stand in this building
+var guest := {} # another company whose building is visited; the own one waits meanwhile
 var place := 0 # which building: 0 is the office, any other number a data centre
 var level := 0 # the floor in view; one above the highest shows the roof
 var _key := ""
@@ -35,6 +39,10 @@ var _label: Label3D
 var _slow := 0.0
 var covered := false # a dialog lies over the view
 const EDGE := 4.0
+var _shake := 0.0 # seconds the earth still shakes
+var _shook := -1 # the day it last did
+var _force := 0.0
+var _water: MeshInstance3D
 var _mode := "" # what a held button does with the view: turn, pull or nothing
 var _button := 0
 var _device := 0
@@ -58,7 +66,7 @@ func _init() -> void:
 	crowd = Crowd.new()
 	rig = Rig.new()
 	builder = Builder.new()
-	for n in [around, traffic, building, crowd, walkers, rig, builder]:
+	for n in [around, traffic, town, building, crowd, walkers, rig, builder]:
 		add_child(n)
 	builder.view = self
 	_mark = MeshInstance3D.new()
@@ -87,6 +95,8 @@ static func _sign() -> Label3D:
 func sync(w: Dictionary) -> void:
 	if builder.on:
 		return
+	if guest:
+		w = guest
 	if place != 0 and Centre.plan(w, place).is_empty():
 		place = 0
 	var c := Centre.plan(w, place)
@@ -127,10 +137,44 @@ func sync(w: Dictionary) -> void:
 	_goods(w)
 	_racks(w)
 	_sky(w)
+	around.spared = Town.sites(w, c) if place == 0 else []
 	around.show_land(c) # only does something when the season has changed
-	_wind = clampf(Energy.wind(w.co.region if place == 0 else Centre.find(w, place).region, int(w.day)) * 2.2, 0.05, 1.0)
+	town.show_all(w, c, place)
+	_elements(w, c)
+	_wind = clampf(Energy.wind(w.co.region if place <= 0 else Centre.find(w, place).region, int(w.day)) * 2.2, 0.05, 1.0)
 	show_heat()
 	show_alarms()
+
+## The earth and the water: only here, where the company lives.
+func _elements(w: Dictionary, c: Dictionary) -> void:
+	var o: Dictionary = w.get("nature", {})
+	var s: Dictionary = o.get("shake", {})
+	if s and place <= 0 and int(s.day) == int(w.day) and _shook != int(s.day) and not demo:
+		_shook = int(s.day)
+		_shake = 5.5
+		_force = s.force
+		shook.emit(s.force)
+	var deep: float = Nature.depth(w) if o and place == 0 and guest.is_empty() else 0.0
+	if deep <= 0.0:
+		if _water != null: _water.visible = false
+		return
+	if _water == null:
+		_water = MeshInstance3D.new()
+		_water.mesh = PlaneMesh.new()
+		_water.material_override = Mats.flood()
+		_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_water.position.y = -0.3
+		add_child(_water)
+	var b := Rect2(Campus.bounds(c)).grow(70.0)
+	(_water.mesh as PlaneMesh).size = b.size
+	var inside: bool = not o.flood.get("held", false)
+	_water.position.x = b.get_center().x
+	_water.position.z = b.get_center().y
+	_water.set_meta("deep", deep if inside else minf(deep, 0.09)) # behind the wall it is only a puddle
+	_water.visible = true
+
+func shaking() -> bool:
+	return _shake > 0.0
 
 ## What was bought arrives in a lorry.
 func _goods(w: Dictionary) -> void:
@@ -153,7 +197,11 @@ func again() -> void:
 	sync(Game.w)
 
 func refresh_sky() -> void:
-	_sky(Game.w)
+	_sky(seen())
+
+## The company whose building is in view.
+func seen() -> Dictionary:
+	return guest if guest else Game.w
 
 func show_names(on: bool) -> void:
 	_label.visible = on
@@ -171,11 +219,14 @@ func _others(w: Dictionary) -> Array:
 			if r:
 				for i in mini(int(x.n), 4):
 					out.append({"kind": r.kind, "look": Robots.BODIES.keys().find(r.body)})
+	if place == 0 and w.has("museum") and Museum.open(w) and w.campus.items.any(func(i): return int(i.floor) == 0 and Museum.THINGS.has(i.kind)):
+		for k in clampi(ceili(Museum.visitors(w) / 260.0), 1, 7):
+			out.append({"kind": "guest", "look": 400 + k * 37})
 	return out
 
 ## The weather and the season where this building stands.
 func _sky(w: Dictionary) -> void:
-	var r: String = w.co.region if place == 0 else Energy.clime(Centre.find(w, place))
+	var r: String = w.co.region if place <= 0 else Energy.clime(Centre.find(w, place))
 	var day := int(w.day)
 	around.terrain = _campus.get("terrain", "")
 	var mild: float = Energy.CLIMATE[r].mean + Energy.CLIMATE[r].swing * Energy._season(day)
@@ -183,7 +234,7 @@ func _sky(w: Dictionary) -> void:
 
 ## A red sign over every machine of this floor that waits for a repair.
 func show_alarms() -> void:
-	var on: bool = not builder.on and not building.roofed and not _campus.is_empty() and Game.running()
+	var on: bool = not builder.on and not building.roofed and not _campus.is_empty() and Game.running() and guest.is_empty()
 	var list: Array = Ops.open_at(Game.w, place) if on else []
 	var key := "%d %d %s" % [place, level, list.map(func(j): return [j.item, int(j.who) != 0, int(j.left * 2.0)])] if list else ""
 	if key == _alarm_key and (list or _alarms.get_child_count() == 0):
@@ -215,7 +266,7 @@ func show_alarms() -> void:
 
 ## A film over the floor of each server room, from blue to red, with its temperature above.
 func show_heat() -> void:
-	var on := heat and not builder.on and not building.roofed and not _campus.is_empty() and Game.w != null and not Game.w.is_empty()
+	var on := heat and guest.is_empty() and not builder.on and not building.roofed and not _campus.is_empty() and Game.w != null and not Game.w.is_empty()
 	var halls: Array = Energy.place(Game.w, place).get("halls", []) if on else []
 	var key := "%d %d %s" % [place, level, halls.map(func(h): return [h.id, roundi(h.temp)])] if on else ""
 	if key == _heat_key and (on or _heat.get_child_count() == 0):
@@ -362,17 +413,32 @@ func _process(delta: float) -> void:
 	around.hour(here)
 	around.drops.step(delta, rig.goal)
 	if (speed > 0 or demo) and Game.settings.motion:
-		traffic.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], around.night)
+		traffic.step(delta, PACE[speed], around.night)
+		town.step(delta, PACE[speed], around.night, traffic)
 	if speed > 0 and Game.settings.motion:
 		building.blow(0.35 + 0.9 * _wind, delta)
 	crowd.hour = here
 	if speed > 0 and not builder.on and Game.settings.motion:
-		crowd.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed], rig.camera.global_position)
-		walkers.step(delta, [0.0, 1.0, 1.25, 1.7, 2.2][speed])
+		crowd.step(delta, PACE[speed], rig.camera.global_position)
+		walkers.hour = here
+		walkers.step(delta, PACE[speed])
 		building.swing(crowd.spots(), crowd.riders(), delta)
 		for i in building.campus.get("items", []):
 			if i.kind in ["desk", "boss"]:
 				building.set_state(int(i.id), 1.0 if crowd.lit.get(int(i.user), 0) == int(i.id) else 0.0)
+	if _shake > 0.0:
+		_shake -= delta
+		var k: float = _force * minf(1.0, _shake / 1.6)
+		var t := Time.get_ticks_msec() / 1000.0
+		rig.camera.h_offset = (sin(t * 37.0) + sin(t * 61.0) * 0.6) * k * 0.42
+		rig.camera.v_offset = (sin(t * 43.0) + sin(t * 71.0) * 0.5) * k * 0.3
+		building.rotation.z = sin(t * 29.0) * k * 0.0035
+		if _shake <= 0.0:
+			rig.camera.h_offset = 0.0
+			rig.camera.v_offset = 0.0
+			building.rotation.z = 0.0
+	if _water != null and _water.visible:
+		_water.position.y = lerpf(_water.position.y, _water.get_meta("deep") + sin(Time.get_ticks_msec() / 900.0) * 0.012, minf(1.0, delta * 1.5))
 	_follow()
 
 ## The hour in the building that is shown. While days fly past, it is always day.
@@ -394,7 +460,7 @@ func choose(kind: String, id: int) -> void:
 		# somebody behind a panel comes into view
 		var at := rig.camera.unproject_position(crowd.people[id].node.position + Vector3(0, 1.8, 0))
 		var size := get_viewport().get_visible_rect().size
-		if not Rect2(230, 76, size.x - 250, size.y - 160).has_point(at) or (at.x < 560 and at.y < 290) or (at.x > size.x - 420 and at.y < 440):
+		if not Rect2(20, 76, size.x - 40, size.y - 236).has_point(at) or (at.x < 560 and at.y < 290) or (at.x > size.x - 420 and at.y < 440):
 			rig.focus(crowd.people[id].node.position)
 	picked.emit(chosen)
 

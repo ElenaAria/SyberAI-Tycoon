@@ -64,7 +64,7 @@ func show_campus(w: Dictionary, c: Dictionary, built: Paths) -> void:
 func refresh() -> void:
 	var here := {}
 	for e in world.staff:
-		if Centre.posted(world, e) != place:
+		if e.role != "ceo" if place == Abode.HERE else Centre.posted(world, e) != place:
 			continue
 		here[int(e.id)] = e
 		var fresh := not people.has(int(e.id))
@@ -128,6 +128,30 @@ func _add(e: Dictionary) -> void:
 		"legs": Vector4.ZERO, "arms": Vector4.ZERO, "body": Vector4.ZERO, "from": r.randf_range(7.7, 9.0), "until": r.randf_range(17.2, 18.8), "drink": false, "here": false, "climb": {}, "ring": ring, "marked": -1}
 	n.visible = false
 
+## Somebody who isn't on the payroll of this building: a visitor, or a person on a stage.
+static func figure(look: int, shirt: Color) -> MeshInstance3D:
+	var r := RandomNumberGenerator.new()
+	r.seed = look * 7919 + 13
+	var skin := Color(SKINS[r.randi() % 5])
+	var hair := Color(HAIRS[r.randi() % 6])
+	r.randi()
+	var cut: int = [[0, 5], [1, 1], [2, 0], [1, 3], [4, 4]][r.randi() % 5][r.randi() % 2]
+	var wide := r.randf() < 0.55
+	var extra := 0
+	if Look.own(look):
+		var d := Look.unpack(look)
+		skin = Color(SKINS[d.skin])
+		hair = Color(HAIRS[d.hair])
+		cut = d.cut
+		extra = d.beard + (2 if d.glasses else 0)
+	var n := MeshInstance3D.new()
+	n.mesh = Kit.person(cut, wide, extra)
+	n.set_instance_shader_parameter("skin", skin)
+	n.set_instance_shader_parameter("hair", hair)
+	n.set_instance_shader_parameter("shirt", shirt)
+	n.set_instance_shader_parameter("legs_color", Color(PANTS[r.randi() % PANTS.size()]))
+	return n
+
 # ---------- what somebody does next ----------
 
 ## Puts people where they would be now, without watching them walk there.
@@ -147,6 +171,11 @@ func _settle(p: Dictionary) -> void:
 	p.left = rng.randf_range(6.0, 40.0)
 
 func _present(p: Dictionary) -> bool:
+	if place == Abode.HERE: # their own four walls: in the evening, at night, and on days when nobody works
+		var o := Founder.of(world)
+		if o.deed.get("id", "") == "rest":
+			return false # at the sea
+		return int(o.down) > int(world.day) or hour >= p.until + 0.5 or hour < p.from - 0.5 or int(world.day) % 7 >= 5
 	if not p.staff.learning.is_empty() or Life.at_home(world, p.staff) or (p.staff.role == "ceo" and Founder.drive(world) < 0.1):
 		return false
 	if world.get("life", {}).get("night", false) and p.staff.dept in ["infra", "support", "security"] and p.id % 3 == 0: # the night shift
@@ -204,7 +233,25 @@ func _to_job(p: Dictionary) -> bool:
 			return _go(p, at, "mend", 25.0)
 	return false
 
+## An evening: where there is something to do, and to bed when it is late.
+func _at_home(p: Dictionary) -> bool:
+	if hour >= 23.0 or hour < 6.7 or int(Founder.of(world).down) > int(world.day):
+		var s := _free_seat(["bed"], p.at)
+		if s and _take(p, s[0], 0, "sleep", 60.0):
+			return true
+	var kinds := ["sofa", "armchair", "dining", "kitchen", "piano", "desk", "boss", "arcade", "treadmill", "telescope"].filter(func(k): return _kinds.has(k) and (k != "telescope" or hour > 20.0 or hour < 5.0))
+	if kinds.is_empty():
+		return false
+	var kind: String = kinds[rng.randi() % kinds.size()]
+	var s := _free_seat([kind], p.at)
+	if s and _take(p, s[0], s[1], {"piano": "music", "telescope": "stars", "desk": "work", "boss": "work", "kitchen": "cook"}.get(kind, "evening"), rng.randf_range(18.0, 45.0)):
+		p.drink = kind in ["sofa", "armchair"]
+		return true
+	return false
+
 func _to_desk(p: Dictionary) -> bool:
+	if place == Abode.HERE:
+		return _at_home(p)
 	var branch: bool = Abroad.is_branch(world, place)
 	if place != 0 and not branch: # a technician's work is everywhere in the building
 		var kinds := DUTY.keys().filter(func(k): return _kinds.has(k))
@@ -503,6 +550,10 @@ func _draw(p: Dictionary, delta: float, pace: float) -> void:
 					var up := smoothstep(0.55, 0.9, sin(t * 0.6))
 					arms.z = lerpf(0.6, 1.15, up)
 					arms.w = lerpf(1.1, 2.0, up)
+			"lie":
+				drop = 0.6
+				arms = Vector4(0.05, 0.2, 0.05, 0.2)
+				body = Vector4(sin(t * 0.9) * 0.02, 0, 0, 0.06)
 			"talk":
 				var says := maxf(0.0, sin(t * 0.7)) * absf(sin(t * 3.1))
 				arms = Vector4(0.15, 0.5 + says * 0.5, 0.25 + says * 0.55, 0.9 + says * 0.5)
@@ -533,6 +584,7 @@ func _draw(p: Dictionary, delta: float, pace: float) -> void:
 	else:
 		n.position = Vector3(p.at.x - f * Paths.SHIFT + off.x, 0.02 + p.drop + f * Building.STOREY, p.at.y + off.y)
 		n.visible = p.here and f <= level
+	n.rotation.x = lerp_angle(n.rotation.x, -PI / 2.0 if p.pose == "lie" and p.way.is_empty() else 0.0, k)
 	n.rotation.y = lerp_angle(n.rotation.y, p.yaw, 1.0 - exp(-delta * 11.0))
 	if p.staff.has("task") != p.ring.visible or p.marked != _mark_day:
 		_ring(p)
@@ -671,12 +723,12 @@ static func job(w: Dictionary, e: Dictionary) -> Array:
 			return ["Advertising {model}", {"model": l.name}] if l else ["Making the company known", {}]
 	return [C.DEPTS[e.dept].does, {}]
 
-const DOING := {"work": "At their desk", "meeting": "In a meeting", "break": "On a break", "lunch": "At lunch", "talk": "Talking to a colleague", "lab": "In the laboratory", "servers": "At the servers", "plan": "Planning at the whiteboard", "watch": "Watching the machines", "mend": "Repairing hardware", "plant": "Checking power and cooling", "wait": "Has no desk", "home": "Going home", "away": "Not in the building", "": "On the way"}
+const DOING := {"sleep": "Asleep", "music": "Playing the piano", "stars": "Looking at the stars", "cook": "Cooking", "evening": "A free evening", "work": "At their desk", "meeting": "In a meeting", "break": "On a break", "lunch": "At lunch", "talk": "Talking to a colleague", "lab": "In the laboratory", "servers": "At the servers", "plan": "Planning at the whiteboard", "watch": "Watching the machines", "mend": "Repairing hardware", "plant": "Checking power and cooling", "wait": "Has no desk", "home": "Going home", "away": "Not in the building", "": "On the way"}
 
 func doing(id: int) -> String:
 	var p: Dictionary = people.get(id, {})
 	if p.is_empty():
 		return DOING.away
-	if place != 0 and p.goal == "wait":
+	if place > 0 and p.goal == "wait":
 		return "On a round"
 	return DOING[p.goal] if p.way.is_empty() or p.goal in ["home", "away"] else "On the way"

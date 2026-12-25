@@ -1,7 +1,9 @@
 class_name Tasks
 extends RefCounted
-## People with a task of their own. Whoever has none works for the department,
-## which shares its time among everything that waits. Somebody with a task works
+## People with a task of their own. Nobody hands them out: every week the teams
+## share the work among themselves, and whoever suits a job best takes it.
+## Whoever has none works for the department, which shares its time among
+## everything that waits. Somebody with a task works
 ## on that alone: they get into it, bring what suits their nature, and find
 ## friends among those who do it with them.
 
@@ -216,8 +218,33 @@ static func morning(w: Dictionary) -> Dictionary:
 				e.erase("task")
 	return teams
 
+const PART := 0.18 # of a department, at most, that leaves its everyday work for one thing alone
+
+## The teams share the work: for each job a few people who are good at it, the most urgent first.
+static func share_out(w: Dictionary) -> void:
+	if w.staff.size() < 5:
+		return # in a handful of people, everybody does everything
+	var room := {} # department -> how many more may take something
+	for d in w.depts:
+		if w.depts[d].open:
+			var all: int = w.staff.filter(func(e): return e.dept == d and e.role != "ceo").size()
+			room[d] = int(all * PART) - w.staff.filter(func(e): return e.dept == d and e.has("task")).size()
+	var list := jobs(w).filter(func(j): return j.kind != "repair" and j.part < 0.92) # what is nearly done needs nobody new
+	list.sort_custom(func(a, b): return (a.due if a.due > 0 else 100000) < (b.due if b.due > 0 else 100000))
+	for j in list:
+		var here := team(w, j.kind, j.id).size()
+		var want := clampi(roundi(w.staff.size() / 14.0 / sqrt(maxf(1.0, list.size()))) + 1, 1, 2) - here
+		for e in best(w, j.kind, j.id, 8):
+			if want <= 0:
+				break
+			if room.get(e.dept, 0) > 0:
+				room[e.dept] -= 1
+				want -= 1
+				assign(w, int(e.id), j.kind, j.id)
+
 ## People who work on the same thing for weeks become friends.
 static func weekly(w: Dictionary) -> void:
+	share_out(w)
 	var teams := {}
 	for e in w.staff:
 		if e.has("friends"):

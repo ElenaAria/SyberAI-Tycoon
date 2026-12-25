@@ -40,7 +40,6 @@ const TIPS := [
 	{"id": "centre", "go": "hardware", "name": "Your own data centre", "text": "Order a data centre in Hardware, or buy an empty site and design it yourself. The grid operator has to agree first: you can sign right there."},
 	{"id": "energy", "go": "energy", "name": "Electricity costs money", "text": "Your own cards need electricity twice: to work and to be cooled. The energy screen shows where it goes. Panels on the roof lower the bill."},
 	{"id": "repair", "go": "ops", "name": "A machine stands still", "text": "Something broke in one building. Whoever is free repairs it; in Operations you can send somebody at once, or order regular maintenance."},
-	{"id": "tasks", "go": "tasks", "name": "People can have one task", "text": "Give the most urgent work to a few people alone: they do it faster than a department that does everything at once."},
 	{"id": "promo", "go": "promo", "name": "Make some noise", "text": "Advertise your product in its market, or show it on a stage. Promise only what it can do: people compare."},
 	{"id": "startups", "go": "startups", "name": "A small company is for sale", "text": "It brings people, customers, research or data at once. Rivals may bid as well."},
 	{"id": "tenants", "go": "cloud", "name": "Empty racks earn nothing", "text": "Let them to other companies: they pay every month. The better the building is secured, the more they pay."},
@@ -60,6 +59,16 @@ const TIPS := [
 	{"id": "state", "go": "state", "name": "The state has plans", "text": "Parliament debates a law, or the government wants something built. You can have a say in both."},
 	{"id": "abroad", "go": "infra", "name": "An office of your own abroad", "text": "You already sell in another region. With a building there you find people who know its customers."},
 	{"id": "robots", "go": "robots", "name": "Your model could get hands", "text": "The world is ready for robots. One of your models can be the brain of the first one."},
+	{"id": "crew", "go": "crew", "name": "Your model could help here", "text": "A department has too much to do, and one of your models is good enough to take part of it over. Decide how closely people look at what it does."},
+	{"id": "commons", "go": "commons", "name": "Give one away", "text": "An older model that still impresses people can belong to everybody. Strangers improve it, and talents hear of you. The rivals read along."},
+	{"id": "ways", "go": "ways", "name": "It is a long way to work", "text": "Your people live further and further away. A bus, parking spaces or a station at the door bring them here rested."},
+	{"id": "museum", "go": "museum", "name": "There is something to show", "text": "Your company has a history by now. A museum room brings visitors, and makes the team a little proud."},
+	{"id": "fund", "go": "fund", "name": "Money for something else", "text": "A foundation builds schools, forests and clinics. It earns nothing, and people remember it."},
+	{"id": "persona", "go": "persona", "name": "A face for your models", "text": "People talk to your model every day and don't know what it looks like. Give it a face, a voice and a temper, and they may grow fond of it."},
+	{"id": "abode", "go": "abode", "name": "Where do you live, actually?", "text": "Your own purse has filled up. A nicer home brings you back to work with more energy, and you can furnish it as you like."},
+	{"id": "tours", "go": "rivals", "name": "See how the others live", "text": "You can visit your rivals. Every look around tells you something, and costs a little of the guide's patience."},
+	{"id": "nature", "go": "nature", "name": "What if the earth shakes?", "text": "A lot stands in this building by now. Steel beams, a wall against water and an insurance cost little on a quiet day."},
+	{"id": "daughters", "go": "daughters", "name": "A company of the company", "text": "You have more money than you need. A daughter company with a director of its own may become something great, or a good story."},
 	{"id": "auto", "go": "autonomy", "name": "Helpers for daily work", "text": "Your results unlocked autonomy: managers may do some things by themselves. You choose which, and how much they may spend."},
 ]
 const UNITS := 8.0
@@ -181,7 +190,7 @@ func _tips(w: Dictionary, g: Dictionary) -> void:
 		return
 	_tip["shown"] = _tip.get("shown", 0.0) + 0.12
 	if app.screen != _tip.go:
-		target = app._nav.get(_tip.go)
+		target = app.menu.way(_tip.go)
 	_show("tip-" + _tip.id, {"count": "", "name": _tip.name, "text": _tip.text, "vars": {}}, [["Show me", func(): app.go(_tip.go), "main"], ["Got it", _got_it, ""]])
 
 func _got_it() -> void:
@@ -192,12 +201,21 @@ func _got_it() -> void:
 
 static func _due(w: Dictionary, id: String) -> bool:
 	match id:
+		"crew": return w.has("crew") and w.crew.teams.is_empty() and int(w.co.stage) >= 1 and Crew.JOBS.keys().any(func(d): return w.depts[d].open and w.depts[d].workload > 1.15) and not Crew.models(w).is_empty()
+		"commons": return w.has("commons") and w.commons.given.is_empty() and int(w.co.stage) >= 2 and Era.year >= Commons.YEAR and w.models.any(func(m): return not m.retired and m.capability < Rnd.best_capability(w) - 3.0 and Commons.worth(w, m) > 0.4)
+		"ways": return w.has("ways") and int(w.ways.bus) == 0 and w.ways.metro == "" and w.staff.size() > 90 and Ways.minutes(w) > 37.0
+		"museum": return w.has("museum") and int(w.co.stage) >= 3 and not Museum.open(w) and w.awards.size() >= 12
+		"fund": return w.has("fund") and not w.fund.open and int(w.co.stage) >= 3 and w.fin.cash > 5e6 and not w.fin.history.is_empty() and w.fin.history[-1].profit > 0.0
+		"persona": return w.has("persona") and not w.persona.on and not Products.live(w).is_empty() and Products.customers(w) > 400.0 and w.fin.cash > Persona.cost(w) * 12.0
+		"abode": return w.has("abode") and int(w.abode.size) == 0 and w.abode.purse > Abode.value(w, 1) * 1.1
+		"tours": return w.has("visits") and int(w.visits.n) == 0 and int(w.co.stage) >= 1 and w.day > 500 and w.fin.cash > Visits.cost(w) * 40.0 and w.rivals.any(func(r): return Visits.why_not(w, r.id) == "")
+		"nature": return w.has("nature") and int(w.nature.steel) == 0 and not w.nature.insured and int(w.co.stage) >= 2 and w.cfg.events > 0.0 and Nature.risk(w, "quake") + Nature.risk(w, "flood") > 0.05
+		"daughters": return w.has("daughters") and w.daughters.list.is_empty() and w.daughters.past.is_empty() and Daughters.most(w) > 0 and w.fin.cash > Daughters.capital(w, 1) * 12.0
 		"outage": return w.outages.any(func(o): return o.state == "open")
 		"money": return Fin.runway(w) < 7.0
 		"heat": return Energy.state(w).temp > 30.0
 		"energy": return Infra.cards(w) >= 8
 		"repair": return Ops.of(w).jobs.size() > 0
-		"tasks": return w.staff.size() >= 7 and Tasks.jobs(w).filter(func(j): return j.part >= 0.0).size() >= 2
 		"promo": return int(w.day) > 60 and Products.live(w).any(func(p): return int(w.day) - int(p.get("launched", w.day)) > 30)
 		"startups": return not Startups.of(w).list.is_empty() and w.fin.cash > Startups.of(w).list[0].ask * 1.5
 		"tenants": return not Cloud.of(w).open and w.infra.sites.any(func(s): return s.ready and Cloud.free_racks(w, s) >= 20)
@@ -311,7 +329,7 @@ func _at(id: String) -> Variant:
 	var v: WorldView = app.world
 	match id:
 		"person":
-			if app.screen != "campus": return app._nav.campus
+			if app.screen != "campus": return app.menu.way("campus")
 			if v.level != 0: return button("One floor down (Page Down)")
 			for e in w.staff:
 				var p: Dictionary = v.crowd.people.get(int(e.id), {})
@@ -319,7 +337,7 @@ func _at(id: String) -> Variant:
 					var a := v.rig.camera.unproject_position(p.node.position + Vector3(0, 1.9, 0))
 					var z := v.rig.camera.unproject_position(p.node.position + Vector3(0, 0.1, 0))
 					return Rect2(a.x, a.y, 0, z.y - a.y).grow_individual(20, 6, 20, 4)
-		"build": return button("Build") if app.screen == "campus" else app._nav.campus
+		"build": return button("Build") if app.screen == "campus" else app.menu.way("campus")
 		"plant":
 			var b := v.builder
 			if b.tool != "item": return button("Furniture")
@@ -327,25 +345,25 @@ func _at(id: String) -> Variant:
 			if b.option != "plant": return button("Large plant")
 			return _free_place(b)
 		"order": return button("Order the work")
-		"research": return button("Research now") if app.screen == "research" else app._nav.research
-		"data": return button("Clean") if app.screen == "data" else app._nav.data
+		"research": return button("Research now") if app.screen == "research" else app.menu.way("research")
+		"data": return button("Clean") if app.screen == "data" else app.menu.way("data")
 		"design":
 			if app.screen == "design": return button("Start the programme")
-			return button("New model programme") if app.screen == "models" else app._nav.models
-		"cloud": return button("+") if app.screen == "hardware" else app._nav.hardware
+			return button("New model programme") if app.screen == "models" else app.menu.way("models")
+		"cloud": return button("+") if app.screen == "hardware" else app.menu.way("hardware")
 		"time": return app._top_parts.speeds[2]
 		"vacancy":
-			if app.screen != "hiring": return app._nav.hiring
+			if app.screen != "hiring": return app.menu.way("hiring")
 			return button("Interview") if w.candidates else button("Open the vacancy")
 		"hire":
 			if app._overlay != null: return button("Send the offer")
-			if app.screen != "hiring": return app._nav.hiring
+			if app.screen != "hiring": return app.menu.way("hiring")
 			return button("Make an offer") if w.candidates else button("Open the vacancy")
 		"wait", "live": return app._top_parts.speeds[4] if Game.speed < 4 else null
 		"sell":
 			if app._overlay != null: return button("Start building")
-			return button("New product") if app.screen == "products" else app._nav.products
-		"home": return app._nav.home
+			return button("New product") if app.screen == "products" else app.menu.way("products")
+		"home": return app.menu.way("home")
 	return null
 
 ## Where a plant may stand: the free cell closest to a desk, and not behind a panel.
@@ -357,7 +375,7 @@ func _free_place(b: Builder) -> Variant:
 	var best := Vector3i(0, -1, 0)
 	var near := 1e9
 	var size := app.get_viewport_rect().size
-	var open := Rect2(222, strip.get_global_rect().end.y + 10.0, size.x - 232.0, size.y - strip.get_global_rect().end.y - 20.0)
+	var open := Rect2(10, strip.get_global_rect().end.y + 10.0, size.x - 20.0, size.y - strip.get_global_rect().end.y - 20.0)
 	var panels := app._stage.find_children("*", "PanelContainer", true, false).filter(func(p): return p.is_visible_in_tree()).map(func(p): return p.get_global_rect().grow(8.0))
 	for r in c.rooms:
 		if int(r.floor) != v.level or r.kind != "office":

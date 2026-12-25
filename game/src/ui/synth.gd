@@ -199,3 +199,39 @@ static func tones(notes: Array) -> PackedFloat32Array:
 		for i in length:
 			x[k * length + i] = sin(TAU * notes[k] * i / RATE) * pow(1.0 - float(i) / length, 2.0) * minf(1.0, i / 60.0) * 0.67
 	return x
+
+## Somebody who speaks without words: short syllables that go up and down.
+static func voice(pitch: float, temper: String, long: int) -> PackedFloat32Array:
+	var way: Array = {"warm": [0.1, 1.06, 0.92], "funny": [0.075, 1.32, 0.8], "calm": [0.13, 1.0, 0.95], "cheeky": [0.066, 1.22, 0.86], "strict": [0.09, 1.0, 1.0], "dreamy": [0.15, 1.16, 0.9]}.get(temper, [0.1, 1.1, 0.9])
+	var base := 130.0 * pow(4.2, pitch)
+	var each := int(RATE * way[0])
+	var r := _dice(int(pitch * 100.0) + long)
+	var x := PackedFloat32Array()
+	x.resize(each * long)
+	var phase := 0.0
+	var gap := 0
+	for k in long:
+		var rest: bool = k > 0 and k % 5 == 4
+		gap = gap + 1 if rest else gap
+		var f: float = base * lerpf(way[2], way[1], r.randf()) * (0.9 if k == long - 1 else 1.0)
+		var open: float = r.randf_range(2.2, 4.4) # which vowel
+		for i in each:
+			var t := float(i) / each
+			phase = fmod(phase + f * (1.0 + 0.03 * sin(t * 9.0)) / RATE, 1.0)
+			var tone := sin(TAU * phase) * 0.6 + sin(TAU * phase * 2.0) * 0.28 + sin(TAU * phase * roundf(open)) * 0.22
+			x[k * each + i] = 0.0 if rest else tone * sin(PI * pow(t, 0.7)) * 0.5
+	return x
+
+## Five seconds of deep trembling, with glasses in the cupboard.
+static func quake() -> PackedFloat32Array:
+	var r := _dice(77)
+	var x := _room(5.4)
+	var low := 0.0
+	var slow := 0.0
+	for i in x.size():
+		var t := float(i) / RATE
+		low = lerpf(low, r.randf_range(-1.0, 1.0), 0.02)
+		slow = lerpf(slow, low, 0.05)
+		var loud := smoothstep(0.0, 0.7, t) * smoothstep(5.4, 2.6, t)
+		x[i] = clampf((slow * 9.0 + sin(TAU * (31.0 + sin(t * 7.0) * 5.0) * t) * 0.35 + r.randf_range(-1.0, 1.0) * 0.05 * maxf(0.0, sin(t * 47.0))) * loud, -0.95, 0.95)
+	return x

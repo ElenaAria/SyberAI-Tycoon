@@ -17,6 +17,7 @@ static func talk(app: App, w: Dictionary, id: int) -> Control:
 		var b := Ui.button(Talk.ASKS[k].ask, func():
 			var a := Talk.ask(w, id, k)
 			log.append({"ask": k, "text": a.text, "vars": a.vars, "level": a.level, "slip": a.slip, "born": Time.get_ticks_msec(), "rival": {}})
+			if Persona.active(w): app._sounds.speak(w.persona.pitch, w.persona.temper, clampi(a.text.length() / 5, 5, 20))
 			if log.size() > 30: log.pop_front()
 			Game.changed.emit())
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -49,7 +50,7 @@ static func _bubble(who: Control, name: String, text: Control, color: Color, rig
 static func _pair(app: App, w: Dictionary, m: Dictionary, log: Array, x: Dictionary) -> Control:
 	var boss: Dictionary = w.staff.filter(func(e): return e.role == "ceo")[0] if w.staff.any(func(e): return e.role == "ceo") else w.staff[0]
 	var out := [_bubble(Ui.face(int(boss.look), 34.0), w.co.founder, Ui.para(Talk.ASKS[x.ask].ask, {}, 15), Color("1d3349"), true),
-		_bubble(Ui.mark(int(w.co.mark), Color(w.co.color), 34.0), Models.full_name(m), Typed.of(T.t(x.text, x.vars), int(x.born)), Color("17212e"))]
+		_answer(w, m, x)]
 	if x.rival:
 		out.append(_bubble(Ui.mark(int(x.rival.mark), Color(x.rival.color), 34.0), x.rival.name, Typed.of(T.t(x.rival.text, x.rival.vars), int(x.rival.born)), Color("141a24")))
 	var tools := []
@@ -73,3 +74,14 @@ static func _pair(app: App, w: Dictionary, m: Dictionary, log: Array, x: Diction
 			tools.append(Ui.chip("That was a fault", Ui.BAD))
 		out.append(Ui.row([Ui.gap(0), Ui.flow(tools, 8)], 44))
 	return Ui.col(out, 8)
+
+## The model answers: with the character's face and manner, if there is one.
+static func _answer(w: Dictionary, m: Dictionary, x: Dictionary) -> Control:
+	var text := T.t(x.text, x.vars)
+	if not Persona.active(w):
+		return _bubble(Ui.mark(int(w.co.mark), Color(w.co.color), 34.0), Models.full_name(m), Typed.of(text, int(x.born)), Color("17212e"))
+	if int(x.level) >= 2 and not x.slip: # who can hardly speak has no manner yet
+		text = T.t(Persona.opening(w, x.ask)) + " " + text
+	var face := Mask.of(w.persona, 46.0)
+	face.talking = maxf(0.0, text.length() / 38.0 - (Time.get_ticks_msec() - int(x.born)) / 1000.0)
+	return _bubble(face, "%s, %s" % [w.persona.name, Models.full_name(m)], Typed.of(text, int(x.born)), Color("17212e"))
