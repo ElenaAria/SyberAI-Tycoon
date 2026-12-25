@@ -38,7 +38,7 @@ static func of(c: Dictionary) -> Dictionary:
 static func wall_color(c: Dictionary, own: String) -> Color:
 	var k: String = of(c).wall
 	var hex: String = WALLS.get(k, WALLS.blocks).color
-	return Color(Color(hex if hex != "" else own), 0.0)
+	return Color(Color(hex if hex != "" else own), maxi(0, WALLS.keys().find(k)) / 20.0) # its place in the list chooses the pattern: see Mats.wall()
 
 static func set_part(c: Dictionary, part: String, k: String) -> String:
 	if not {"wall": WALLS, "roof": ROOFS, "sign": SIGNS}.get(part, {}).has(k):

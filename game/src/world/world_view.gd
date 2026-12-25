@@ -118,8 +118,9 @@ func sync(w: Dictionary) -> void:
 		crowd.place = place
 		_sky(w)
 		around.show_land(c)
-		if fresh:
+		if fresh or traffic.land != Campus.bounds(c): # with more land the road moves too
 			traffic.show_land(c)
+		if fresh:
 			_seen_rooms = -1
 		elif _seen_rooms >= 0 and c.rooms.size() > _seen_rooms:
 			var bounds := Campus.box_of(c.rooms[-1])
@@ -410,8 +411,11 @@ func _process(delta: float) -> void:
 	elif speed > 1:
 		hour = move_toward(hour, SHOWN_HOUR, delta * 4.0) if hour < 9.0 or hour > 17.0 else 9.0 + fmod(hour - 9.0 + delta * 0.05, 8.0)
 	var here := hour_here()
+	around.eye = rig._far
 	around.hour(here)
 	around.drops.step(delta, rig.goal)
+	if speed > 0:
+		around.blow(_wind, delta)
 	if (speed > 0 or demo) and Game.settings.motion:
 		traffic.step(delta, PACE[speed], around.night)
 		town.step(delta, PACE[speed], around.night, traffic)

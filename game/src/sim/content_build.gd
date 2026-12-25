@@ -6,13 +6,13 @@ extends RefCounted
 ## m2: building and fitting out one square metre
 ## at: "site" only in data centres, "office" only in the office
 const ROOMS := {
-	"office": {"name": "Office", "m2": 380.0, "stage": 0, "floor": "carpet", "wall": "c9ced6", "at": "office", "text": "Desks for a team. A team that sits together works better."},
-	"hall": {"name": "Hall", "homely": true, "m2": 300.0, "stage": 0, "floor": "stone", "wall": "2f7d73", "text": "Leads people to the other rooms."},
+	"office": {"name": "Office", "m2": 380.0, "stage": 0, "floor": "carpet", "wall": "dcdfe3", "at": "office", "text": "Desks for a team. A team that sits together works better."},
+	"hall": {"name": "Hall", "homely": true, "m2": 300.0, "stage": 0, "floor": "stone", "wall": "a9bdb8", "text": "Leads people to the other rooms."},
 	"meeting": {"name": "Meeting room", "m2": 460.0, "stage": 0, "floor": "wood", "wall": "8d99ab", "at": "office", "text": "Seats at a table raise the productivity of the whole company."},
-	"break": {"name": "Break room", "m2": 430.0, "stage": 0, "floor": "wood", "wall": "b98a5e", "text": "Coffee, food and sofas keep morale up."},
+	"break": {"name": "Break room", "m2": 430.0, "stage": 0, "floor": "wood", "wall": "dcbf97", "text": "Coffee, food and sofas keep morale up."},
 	"exec": {"name": "Executive office", "m2": 620.0, "stage": 0, "floor": "wood", "wall": "57647a", "at": "office", "text": "A quiet office with space for a few people."},
 	"lab": {"name": "Research laboratory", "m2": 900.0, "stage": 2, "floor": "tile", "wall": "d6e3e8", "at": "office", "text": "With two benches and 24 square metres it speeds up all research."},
-	"server": {"name": "Server room", "m2": 1100.0, "stage": 1, "floor": "tile", "wall": "39424f", "text": "Racks for graphics cards. All their electricity turns into heat, so this room must be cooled."},
+	"server": {"name": "Server room", "m2": 1100.0, "stage": 1, "floor": "tile", "wall": "46505e", "text": "Racks for graphics cards. All their electricity turns into heat, so this room must be cooled."},
 	"store": {"name": "Storage room", "homely": true, "m2": 240.0, "stage": 0, "floor": "concrete", "wall": "7d8590", "text": "Space for boxes, and for a first server."},
 	"workshop": {"name": "Maintenance area", "m2": 340.0, "stage": 1, "floor": "concrete", "wall": "9c8a68", "text": "Repair benches and spare parts bring broken graphics cards back sooner."},
 	"guard": {"name": "Security room", "m2": 420.0, "stage": 1, "floor": "carpet", "wall": "5d6a7c", "text": "Somebody watches doors and cameras: fewer security incidents."},

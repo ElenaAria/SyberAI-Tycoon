@@ -64,7 +64,7 @@ func show_all(w: Dictionary, c: Dictionary, place: int) -> void:
 	_folk = []
 	_drones = []
 	if _bus: _bus.node.queue_free()
-	_bus = {}
+	_bus.clear() # the traffic looks at it too
 	_fixed = Node3D.new()
 	add_child(_fixed)
 	if not on:
@@ -295,11 +295,8 @@ static func _coach(m: Mold, tint: Color) -> void:
 	m.look(0.3, 0.0, 1.2).box(Vector3(0, 2.82, 5.21), Vector3(1.5, 0.2, 0.03), Color("ffb347"), 0.0)
 	for x in [-1.05, 1.05]:
 		for z in [-3.2, 3.3]:
-			var keep := m.at
-			m.at = keep * Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(x + 0.14, 0.5, z))
-			m.look(0.9).cylinder(Vector3.ZERO, 0.5, 0.28, Color("17191c"), 18)
-			m.look(0.3, 0.8).cylinder(Vector3(0, -0.01, 0), 0.27, 0.30, Color("a5abb1"), 12)
-			m.at = keep
+			m.look(0.9).box(Vector3(x * 1.16, 0.72, z), Vector3(0.04, 0.72, 1.3), Color("14171a"), 0.02)
+			Surroundings._wheel(m, Vector3(x + 0.06 * signf(x), 0.5, z), 0.5, 0.30)
 		m.look(0.2, 0.0, 1.2).box(Vector3(x * 0.8, 0.95, 5.22), Vector3(0.36, 0.2, 0.03), Color("fff6dd"), 0.02)
 
 # ---------- what moves ----------
@@ -329,11 +326,12 @@ func _drive(d: float, night: float, traffic: Traffic) -> void:
 		var tint := _color
 		n.mesh = Traffic._mesh("coach " + tint.to_html(), func(m): _coach(m, tint))
 		add_child(n)
-		_bus = {"node": n, "x": _b.end.x + 95.0, "state": "come", "left": 0.0, "v": 9.0}
+		_bus = {"node": n, "x": _b.end.x + 95.0 if traffic == null else traffic._free(_b.end.x + 95.0, -1.0, n), "state": "come", "left": 0.0, "v": 9.0}
 	var far: float = _bus.x - _stop
-	var block := 1e9 # nobody drives through a lorry that is being unloaded
-	if traffic != null and traffic._lorry and traffic._lorry.x < _bus.x:
-		block = _bus.x - traffic._lorry.x - 11.0
+	var block := 1e9 # nobody drives through a lorry that is being unloaded, or through a car
+	if traffic != null:
+		traffic.bus = _bus
+		block = traffic.room(_bus.x, -1.0, 5.3, _bus.node)
 	match _bus.state:
 		"come":
 			var v: float = minf(clampf(far * 0.9, 0.9, 11.0), clampf(block * 0.9, 0.0, 11.0))
@@ -352,7 +350,7 @@ func _drive(d: float, night: float, traffic: Traffic) -> void:
 			_bus.x -= minf(_bus.v, clampf(block * 0.9, 0.0, 11.0)) * d
 			if _bus.x < _b.position.x - 95.0:
 				_bus.node.queue_free()
-				_bus = {}
+				_bus.clear()
 				_pause = 9.0 if _line > 1 else 26.0
 				return
 	_bus.node.position = Vector3(_bus.x, 0.03, _road + 1.75)

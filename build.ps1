@@ -33,7 +33,7 @@ if (-not $SkipTests) {
     "race","talking","robots","yourself","everyday","faraway","treaties","politics","arena","plans","hints",
     "beyond","goodbyes","chatter","intruders","facades",
     "machines","spotlight","openness","exhibits","donations","commute","almanac",
-    "tours","faces","designs","press","dwelling","kin","tremor","tangles","earth","smooth","shared","bar","rich_life"
+    "tours","faces","designs","press","dwelling","kin","tremor","tangles","earth","smooth","shared","bar","shapes","road","rich_life"
   # as many at a time as the processor has cores
   $most = [Math]::Max(2, [Math]::Min(12, [int]([Environment]::ProcessorCount / 2)))
   $jobs = @()

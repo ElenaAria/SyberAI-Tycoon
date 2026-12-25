@@ -96,6 +96,8 @@ func graphics() -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if q == "high" else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	world.around.env.ssao_enabled = q != "low"
 	world.around.env.glow_enabled = q != "low"
+	world.around.env.ssil_enabled = q == "high"
+	world.around.env.ssr_enabled = q == "high"
 	world.rig.camera.attributes.dof_blur_far_enabled = q == "high"
 	world.rig.camera.attributes.dof_blur_near_enabled = q == "high"
 

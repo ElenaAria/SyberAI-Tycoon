@@ -8,6 +8,7 @@ const SKINS := ["f1cbad", "e0ac85", "c68a5f", "95603c", "68412a"] # in the order
 const HAIRS := ["1f1916", "4d311e", "8a5628", "c9a564", "73797d", "6e3524"]
 const PANTS := ["20252d", "2f3b4c", "4a4a4d", "5b4b3c", "1d2a3a"]
 const SHIRTS := {"executive": "2c3a55", "research": "7a62c9", "ml": "3f7fcf", "data": "2a9c98", "training": "4d6fc4", "infra": "68747f", "product": "d987a8", "software": "3aa07f", "marketing": "e2773f", "sales": "d8a033", "finance": "8a7a3c", "hr": "c9688f", "legal": "5a5f9c", "support": "55a566", "security": "9a3f49"}
+const WEAR := {"executive": [3, 3, 3, 1], "finance": [3, 1, 1, 2], "legal": [3, 3, 1, 1], "sales": [3, 1, 1, 2], "hr": [1, 2, 3, 1], "marketing": [0, 1, 2, 3], "security": [1, 1, 4, 3], "": [0, 4, 1, 2, 0, 1, 2, 4]} # see Mats.person()
 const DAY := {"start": 8.0, "end": 19.0}
 
 var paths: Paths
@@ -95,27 +96,16 @@ func clear() -> void:
 	lit = {}
 
 func _add(e: Dictionary) -> void:
+	var d := Look.of(int(e.look)) # the same skin, hair and cut as the portrait: see Ui.face()
 	var r := RandomNumberGenerator.new()
-	r.seed = int(e.look) * 7919 + 13
+	r.seed = int(e.look) * 31 + 7
 	var n := MeshInstance3D.new()
-	# the same skin, hair and cut as the portrait: see Ui.face()
-	var skin := Color(SKINS[r.randi() % 5])
-	var hair := Color(HAIRS[r.randi() % 6])
-	r.randi() # the portrait's shirt; here it shows the department
-	var cut: int = [[0, 5], [1, 1], [2, 0], [1, 3], [4, 4]][r.randi() % 5][r.randi() % 2]
-	var wide := r.randf() < 0.55
-	var extra := 0
-	if Look.own(int(e.look)): # put together by the player
-		var d := Look.unpack(int(e.look))
-		skin = Color(SKINS[d.skin])
-		hair = Color(HAIRS[d.hair])
-		cut = d.cut
-		extra = d.beard + (2 if d.glasses else 0)
-	n.mesh = Kit.person(cut, wide, extra)
-	n.set_instance_shader_parameter("skin", skin)
-	n.set_instance_shader_parameter("hair", hair)
+	n.mesh = Kit.person(d.cut, d.wide, d.beard + (2 if d.glasses else 0))
+	n.set_instance_shader_parameter("skin", Color(SKINS[d.skin]))
+	n.set_instance_shader_parameter("hair", Color(HAIRS[d.hair]))
 	n.set_instance_shader_parameter("shirt", Color(SHIRTS.get(e.dept, "7a8088")).lightened(r.randf() * 0.22).darkened(r.randf() * 0.18))
 	n.set_instance_shader_parameter("legs_color", Color(PANTS[r.randi() % PANTS.size()]))
+	n.set_instance_shader_parameter("wear", dress(int(e.look), e.dept))
 	n.scale = Vector3.ONE * r.randf_range(0.95, 1.05)
 	var ring := MeshInstance3D.new()
 	ring.mesh = _badge()
@@ -128,28 +118,25 @@ func _add(e: Dictionary) -> void:
 		"legs": Vector4.ZERO, "arms": Vector4.ZERO, "body": Vector4.ZERO, "from": r.randf_range(7.7, 9.0), "until": r.randf_range(17.2, 18.8), "drink": false, "here": false, "climb": {}, "ring": ring, "marked": -1}
 	n.visible = false
 
+## What somebody wears: always the same for the same person.
+static func dress(look: int, dept := "") -> float:
+	var r := RandomNumberGenerator.new()
+	r.seed = look * 5557 + 29
+	var list: Array = WEAR.get(dept, WEAR[""])
+	return list[r.randi() % list.size()] + r.randf() * 0.98
+
 ## Somebody who isn't on the payroll of this building: a visitor, or a person on a stage.
 static func figure(look: int, shirt: Color) -> MeshInstance3D:
+	var d := Look.of(look)
 	var r := RandomNumberGenerator.new()
-	r.seed = look * 7919 + 13
-	var skin := Color(SKINS[r.randi() % 5])
-	var hair := Color(HAIRS[r.randi() % 6])
-	r.randi()
-	var cut: int = [[0, 5], [1, 1], [2, 0], [1, 3], [4, 4]][r.randi() % 5][r.randi() % 2]
-	var wide := r.randf() < 0.55
-	var extra := 0
-	if Look.own(look):
-		var d := Look.unpack(look)
-		skin = Color(SKINS[d.skin])
-		hair = Color(HAIRS[d.hair])
-		cut = d.cut
-		extra = d.beard + (2 if d.glasses else 0)
+	r.seed = look * 31 + 7
 	var n := MeshInstance3D.new()
-	n.mesh = Kit.person(cut, wide, extra)
-	n.set_instance_shader_parameter("skin", skin)
-	n.set_instance_shader_parameter("hair", hair)
+	n.mesh = Kit.person(d.cut, d.wide, d.beard + (2 if d.glasses else 0))
+	n.set_instance_shader_parameter("skin", Color(SKINS[d.skin]))
+	n.set_instance_shader_parameter("hair", Color(HAIRS[d.hair]))
 	n.set_instance_shader_parameter("shirt", shirt)
 	n.set_instance_shader_parameter("legs_color", Color(PANTS[r.randi() % PANTS.size()]))
+	n.set_instance_shader_parameter("wear", dress(look))
 	return n
 
 # ---------- what somebody does next ----------

@@ -4,7 +4,7 @@ extends RefCounted
 ## products, the paper, the founder's home, daughter companies, earthquakes
 ## and floods, the cupboard full of cables, and the globe.
 
-const PARTS := ["tours", "faces", "designs", "press", "dwelling", "kin", "tremor", "tangles", "earth", "smooth", "shared", "bar", "rich_life"]
+const PARTS := ["tours", "faces", "designs", "press", "dwelling", "kin", "tremor", "tangles", "earth", "smooth", "shared", "bar", "shapes", "road", "rich_life"]
 
 static func tours(t: Node) -> void:
 	var w: Dictionary = AiTests.rich(t, 3)
@@ -467,6 +467,92 @@ static func bar(t: Node) -> void:
 	w.nature.warn = {"day": int(w.day) + 3, "force": 0.5, "how": "", "told": 1}
 	t.ok(Menu.calls(w).has("nature") and Menu.calls(w).size() > plain.size(), "what is urgent has a number")
 	t.ok(Menu.find(w, "loan")[0][1] == "finance" and Menu.find(w, "zzzz").is_empty(), "the search finds pages by other words")
+
+## Every model, person and tree is whole, and stays where it belongs.
+static func shapes(t: Node) -> void:
+	var whole := func(m: ArrayMesh, what: String) -> int:
+		var n := 0
+		for k in m.get_surface_count():
+			var a := m.surface_get_arrays(k)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var u: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			for i in v.size():
+				if not v[i].is_finite() or absf(u[i].length() - 1.0) > 0.03:
+					t.ok(false, "%s: a broken corner" % what)
+					return 0
+			n += (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		if n == 0: t.ok(false, "%s is empty" % what)
+		return n
+	var sum := 0
+	for k in Build.ITEMS:
+		for look in Kit.looks(k):
+			var m := Kit.item(k, look)
+			sum += whole.call(m, k)
+			if k in ["plant", "desk", "sofa", "armchair", "rack", "shelf", "cabinet", "lamp"]:
+				var size := Vector2(Campus.size_of(k, 0)) / 2.0
+				var b := m.get_aabb()
+				if b.position.x < -size.x - 0.03 or b.end.x > size.x + 0.03 or b.position.z < -size.y - 0.03 or b.end.z > size.y + 0.13:
+					t.ok(false, "%s is larger than its place: %s" % [k, b])
+	t.ok(sum > 50000, "every piece of furniture has a shape: %d faces" % sum)
+	var most := 0
+	for cut in Kit.HAIR:
+		for wide in [true, false]:
+			for extra in 4:
+				var m := Kit.person(cut, wide, extra)
+				most = maxi(most, whole.call(m, "a person"))
+				var limbs: PackedVector2Array = m.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+				for q in limbs:
+					if q.x < 0.0 or q.x > 1.0 or q.y < 0.0 or q.y > 9.0:
+						t.ok(false, "a limb that nobody has: %s" % q)
+						break
+	t.ok(most > 1500 and most < 12000, "people of %d faces" % most)
+	for how in ["", "spring", "autumn", "winter", "snow", "sand"]:
+		for k in 4: whole.call(Surroundings._tree_mesh(k, how), "a tree in " + how)
+	var walls := {}
+	for k in Style.WALLS:
+		walls[roundi(Style.wall_color({"style": {"wall": k}}, "257de0").a * 20.0)] = true
+	t.ok(walls.size() == Style.WALLS.size() and walls.keys().max() < 10, "every outer wall has a pattern of its own")
+	for n in [3, 77, 1234]:
+		var d := Look.of(n)
+		t.ok(d == Look.of(n) and d.cut < Kit.HAIR and d.skin < Crowd.SKINS.size() and d.hair < Crowd.HAIRS.size(), "somebody always looks the same")
+	var mine := {"skin": 2, "hair": 4, "cut": 1, "shirt": 3, "glasses": 2, "beard": 0}
+	var seen := Look.of(Look.pack(mine))
+	t.ok(mine.keys().all(func(k): return seen[k] == mine[k]), "whoever chose a face gets it")
+
+## Ten minutes beside the road: nobody drives through anybody else.
+static func road(t: Node) -> void:
+	var w: Dictionary = AiTests.rich(t, 3)
+	var cars := Traffic.new()
+	var town := Town.new()
+	t.add_child(cars)
+	t.add_child(town)
+	cars.show_land(w.campus)
+	w["ways"] = Ways.fresh()
+	w.ways.bus = 2
+	town.show_all(w, w.campus, 0)
+	var least := 99.0
+	var far := 0.0
+	var stops := 0
+	var was := ""
+	for i in 18000:
+		if i % 2400 == 600: cars.deliver()
+		var before: float = cars._cars[0].x
+		cars.step(1.0 / 30.0, 1.0, 0.1)
+		town.step(1.0 / 30.0, 1.0, 0.1, cars)
+		far += absf(cars._cars[0].x - before) if absf(cars._cars[0].x - before) < 5.0 else 0.0
+		var lane := cars._cars.filter(func(c): return c.way < 0.0).map(func(c): return [c.x, 2.2])
+		if cars._lorry: lane.append([cars._lorry.x, 3.5])
+		if town._bus: lane.append([town._bus.x, 5.2])
+		lane.sort_custom(func(a, b): return a[0] < b[0])
+		for k in range(1, lane.size()):
+			least = minf(least, lane[k][0] - lane[k - 1][0] - lane[k][1] - lane[k - 1][1])
+		if town._bus and town._bus.state != was:
+			was = town._bus.state
+			stops += 1 if was == "stand" else 0
+	t.ok(least > 0.0, "at least %.1f m between any two" % least)
+	t.ok(far > 1500.0 and stops >= 5, "and everybody gets on: %.0f m, %d stops of the bus" % [far, stops])
+	cars.queue_free()
+	town.queue_free()
 
 ## Six years with everything new switched on, and nothing breaks.
 static func rich_life(t: Node) -> void:

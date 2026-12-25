@@ -15,7 +15,10 @@ void vertex() { n = normalize((MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz); }
 void fragment() {
 	float day = smoothstep(-0.18, 0.32, dot(n, normalize(sun)));
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.6);
-	vec3 c = mix(vec3(0.006, 0.014, 0.034), vec3(0.018, 0.075, 0.16), day);
+	vec3 q = n * 7.0;
+	float deep = 0.5 + 0.25 * sin(q.x * 1.7 + sin(q.y * 2.3) * 1.4) + 0.25 * sin(q.z * 2.1 + sin(q.x * 1.9) * 1.6);
+	vec3 c = mix(vec3(0.004, 0.010, 0.026), mix(vec3(0.012, 0.055, 0.13), vec3(0.022, 0.105, 0.20), deep), day);
+	c += vec3(0.30, 0.44, 0.52) * pow(max(dot(reflect(-normalize(sun), n), normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz)), 0.0), 18.0) * 0.22 * day; // the sun on the water
 	ALBEDO = c + vec3(0.10, 0.34, 0.75) * rim * (0.25 + 0.75 * day);
 }
 """

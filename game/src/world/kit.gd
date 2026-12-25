@@ -30,7 +30,14 @@ static func item(kind: String, look: int) -> ArrayMesh:
 				for i in v.size():
 					v[i].z += 0.075
 				m.parts[k].v = v
-		_meshes[key] = m.mesh(Mats.all())
+		if kind == "plant": # its leaves bend before they reach a wall
+			var v: PackedVector3Array = m.parts.leaf.v
+			for i in v.size():
+				for a in [0, 2]:
+					if absf(v[i][a]) > 0.34:
+						v[i][a] = signf(v[i][a]) * (0.34 + (absf(v[i][a]) - 0.34) * 0.35)
+			m.parts.leaf.v = v
+		_meshes[key] = m.light_mesh(Mats.all())
 	return _meshes[key]
 
 ## How many different versions of a piece there are.
@@ -42,37 +49,57 @@ static func looks(kind: String) -> int:
 static func _chair(m: Mold, at: Vector3, yaw: float, color: Color, office := true) -> void:
 	var keep := m.at
 	m.at = keep * Transform3D(Basis(Vector3.UP, yaw), at) # faces +z
-	m.look(0.75)
+	var here := m.at
 	if office:
 		for i in 5:
 			var a := TAU * i / 5.0 + 0.3
-			m.rod(Vector3(0, 0.09, 0), Vector3(cos(a) * 0.27, 0.06, sin(a) * 0.27), 0.022, DARK, 6)
-			m.ball(Vector3(cos(a) * 0.27, 0.035, sin(a) * 0.27), Vector3.ONE * 0.034, Color("15181c"), 6)
-		m.look(0.35, 0.8).cylinder(Vector3(0, 0.08, 0), 0.03, 0.32, STEEL, 8)
-	else:
-		for s in [[-1, -1], [1, -1], [1, 1], [-1, 1]]:
-			m.rod(Vector3(s[0] * 0.19, 0, s[1] * 0.18), Vector3(s[0] * 0.17, 0.43, s[1] * 0.16), 0.016, DARK, 6)
-	m.look(0.92)
-	m.box(Vector3(0, 0.455, 0.01), Vector3(0.46, 0.075, 0.45), color, 0.035)
-	m.at = m.at * Transform3D(Basis(Vector3.RIGHT, -0.16), Vector3(0, 0.5, -0.205))
-	m.box(Vector3(0, 0.27, 0), Vector3(0.43, 0.46 if office else 0.36, 0.055), color, 0.027)
-	m.at = keep * Transform3D(Basis(Vector3.UP, yaw), at)
-	if office:
-		m.look(0.6)
+			var o := Vector3(cos(a), 0, sin(a))
+			m.look(0.4, 0.2).rod(Vector3(0, 0.115, 0), o * 0.28 + Vector3(0, 0.075, 0), 0.028, DARK, 7, 0.015)
+			m.look(0.6)
+			m.ball(o * 0.28 + Vector3(0, 0.034, 0), Vector3(0.034, 0.034, 0.034), Color("15181c"), 8)
+		m.look(0.4, 0.2).cylinder(Vector3(0, 0.08, 0), 0.042, 0.10, DARK, 12)
+		m.look(0.25, 0.9).cylinder(Vector3(0, 0.16, 0), 0.024, 0.20, Color("c3c9cf"), 12)
+		m.look(0.5).box(Vector3(0, 0.395, -0.01), Vector3(0.20, 0.05, 0.24), DARK, 0.02)
+		m.look(0.94)
+		m.loft([[Vector3(0, 0.412, 0.01), 0.0, 0.0], [Vector3(0, 0.414, 0.01), 0.205, 0.20, 0.0, 4.5], [Vector3(0, 0.432, 0.012), 0.238, 0.232, 0.0, 4.5], [Vector3(0, 0.468, 0.014), 0.243, 0.237, 0.0, 4.5], [Vector3(0, 0.494, 0.012), 0.225, 0.219, 0.0, 4.0], [Vector3(0, 0.502, 0.010), 0.150, 0.150, 0.0, 3.0], [Vector3(0, 0.500, 0.010), 0.0, 0.0]], color, 24)
+		m.loft([[Vector3(0, 0.560, -0.196), 0.0, 0.0], [Vector3(0, 0.566, -0.197), 0.165, 0.016, 0.0, 3.0], [Vector3(0, 0.600, -0.202), 0.205, 0.028, 0.0, 3.4], [Vector3(0, 0.700, -0.206), 0.222, 0.033, 0.0, 3.6], [Vector3(0, 0.840, -0.222), 0.222, 0.030, 0.0, 3.6], [Vector3(0, 0.980, -0.252), 0.206, 0.026, 0.0, 3.4], [Vector3(0, 1.050, -0.274), 0.178, 0.020, 0.0, 3.0], [Vector3(0, 1.064, -0.279), 0.0, 0.0]], color, 24)
+		m.look(0.45, 0.2)
+		m.rod(Vector3(0, 0.395, -0.10), Vector3(0, 0.52, -0.265), 0.026, DARK, 8)
+		m.rod(Vector3(0, 0.52, -0.265), Vector3(0, 0.82, -0.262), 0.024, DARK, 8, 0.016)
 		for s in [-1.0, 1.0]:
-			m.box(Vector3(s * 0.265, 0.655, -0.01), Vector3(0.045, 0.028, 0.25), DARK, 0.012)
-			m.box(Vector3(s * 0.265, 0.55, -0.05), Vector3(0.026, 0.2, 0.035), DARK, 0.008)
+			m.look(0.45, 0.2).rod(Vector3(s * 0.12, 0.40, -0.02), Vector3(s * 0.285, 0.44, -0.03), 0.016, DARK, 6)
+			m.rod(Vector3(s * 0.285, 0.43, -0.03), Vector3(s * 0.292, 0.635, -0.02), 0.016, DARK, 6)
+			m.look(0.7).box(Vector3(s * 0.292, 0.650, 0.01), Vector3(0.072, 0.030, 0.25), Color("23272d"), 0.014)
+	else: # a shell on wooden legs
+		m.look(0.6)
+		for s in [[-1, -1], [1, -1], [1, 1], [-1, 1]]:
+			m.rod(Vector3(s[0] * 0.225, 0, s[1] * 0.215), Vector3(s[0] * 0.13, 0.425, s[1] * 0.13), 0.013, OAK.darkened(0.12), 8, 0.021)
+		m.look(0.4, 0.3).box(Vector3(0, 0.418, 0.0), Vector3(0.28, 0.014, 0.28), DARK, 0.004)
+		m.look(0.62)
+		m.loft([[Vector3(0, 0.424, 0.01), 0.0, 0.0], [Vector3(0, 0.426, 0.01), 0.175, 0.17, 0.0, 3.2], [Vector3(0, 0.442, 0.014), 0.222, 0.212, 0.0, 3.2], [Vector3(0, 0.462, 0.016), 0.232, 0.222, 0.0, 3.2], [Vector3(0, 0.468, 0.016), 0.215, 0.205, 0.0, 3.0], [Vector3(0, 0.456, 0.014), 0.0, 0.0]], color, 22)
+		m.loft([[Vector3(0, 0.452, -0.180), 0.0, 0.0], [Vector3(0, 0.454, -0.182), 0.185, 0.020, 0.0, 2.8], [Vector3(0, 0.560, -0.214), 0.216, 0.020, 0.0, 2.8], [Vector3(0, 0.690, -0.238), 0.218, 0.018, 0.0, 2.8], [Vector3(0, 0.790, -0.258), 0.185, 0.015, 0.0, 2.6], [Vector3(0, 0.832, -0.268), 0.110, 0.012, 0.0, 2.2], [Vector3(0, 0.838, -0.270), 0.0, 0.0]], color, 22)
+	m.at = here
 	m.at = keep
 
 static func _monitor(m: Mold, at: Vector3, yaw := 0.0, w := 0.62, h := 0.36) -> void:
 	var keep := m.at
 	m.at = keep * Transform3D(Basis(Vector3.UP, yaw), at)
-	m.look(0.4, 0.3)
-	m.box(Vector3(0, 0.008, 0), Vector3(0.22, 0.014, 0.17), DARK, 0.005)
-	m.box(Vector3(0, 0.12, -0.03), Vector3(0.045, 0.24, 0.02), DARK, 0.006)
-	m.box(Vector3(0, 0.22 + h / 2.0, -0.012), Vector3(w, h, 0.028), Color("14171b"), 0.009)
-	_screen(m, Vector3(0, 0.22 + h / 2.0, 0.0035), w - 0.026, h - 0.026)
+	m.look(0.3, 0.7)
+	m.box(Vector3(0, 0.006, -0.02), Vector3(0.24, 0.010, 0.17), Color("9aa2aa"), 0.004)
+	m.box(Vector3(0, 0.12, -0.055), Vector3(0.040, 0.24, 0.014), Color("9aa2aa"), 0.005)
+	m.look(0.45, 0.1)
+	m.box(Vector3(0, 0.22 + h / 2.0, -0.010), Vector3(w, h, 0.020), Color("14171b"), 0.006)
+	m.box(Vector3(0, 0.22 + h / 2.0, -0.028), Vector3(w * 0.62, h * 0.62, 0.026), Color("20242a"), 0.012)
+	_screen(m, Vector3(0, 0.223 + h / 2.0, 0.0008), w - 0.012, h - 0.018)
 	m.at = keep
+
+## Keys in four rows, and a mouse beside them.
+static func _keys(m: Mold, at: Vector3, c: Color, mouse := true) -> void:
+	m.look(0.5).box(at + Vector3(0, 0.007, 0), Vector3(0.43, 0.012, 0.145), c, 0.005)
+	for k in 4:
+		m.look(0.7).box(at + Vector3(0, 0.015, -0.048 + k * 0.032), Vector3(0.405, 0.007, 0.025), c.lightened(0.10), 0.003)
+	if mouse:
+		m.look(0.45).ball(at + Vector3(0.31, 0.008, 0.0), Vector3(0.031, 0.020, 0.052), c, 12)
 
 static func _screen(m: Mold, at: Vector3, w: float, h: float, always := false) -> void:
 	m.on("screen")
@@ -81,68 +108,80 @@ static func _screen(m: Mold, at: Vector3, w: float, h: float, always := false) -
 	m.on("solid")
 
 static func _mug(m: Mold, at: Vector3, c: Color) -> void:
-	m.look(0.35).cylinder(at, 0.038, 0.09, c, 10)
+	m.look(0.3).turn(at, [Vector2(0.0, 0.0), Vector2(0.032, 0.0), Vector2(0.038, 0.012), Vector2(0.039, 0.092), Vector2(0.034, 0.092), Vector2(0.033, 0.074)], c, 12)
+	m.look(0.2).cylinder(at + Vector3(0, 0.070, 0), 0.034, 0.004, Color("3a2314"), 12)
+	for q in 4: # the handle
+		var a := PI * (q / 4.0 - 0.5)
+		var b := PI * ((q + 1) / 4.0 - 0.5)
+		m.look(0.3).rod(at + Vector3(0.036 + cos(a) * 0.026, 0.048 + sin(a) * 0.027, 0), at + Vector3(0.036 + cos(b) * 0.026, 0.048 + sin(b) * 0.027, 0), 0.0055, c, 5)
 
 static func _leaves(m: Mold, seed_: int, at: Vector3, spread: float, height: float, n: int, long: float) -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = seed_
-	m.look(0.65)
 	for i in n:
 		var a := TAU * i / n * 2.4 + r.randf() * 0.5
 		var up: float = 0.35 + 0.65 * float(i) / n
 		var dir := Vector3(cos(a) * spread, height * up, sin(a) * spread)
-		var tip := at + dir * (0.8 + 0.35 * r.randf())
-		var side := dir.cross(Vector3.UP).normalized() * (0.055 + 0.05 * r.randf()) * long
-		var mid := at.lerp(tip, 0.55) + Vector3(0, 0.05, 0)
-		var c := LEAF.lerp(LEAF_2, r.randf()).darkened(r.randf() * 0.18)
-		var fold := Vector3(0, -0.035, 0) * long
-		for s in [-1.0, 1.0]:
-			for flip in [1.0, -1.0]:
-				var nn: Vector3 = (Vector3.UP * flip + side.normalized() * s * 0.5).normalized()
-				var i0 := m.vertex(at.lerp(tip, 0.12), nn, c)
-				var i1 := m.vertex(mid + side * s + fold, nn, c)
-				var i2 := m.vertex(mid, nn, c.lightened(0.06))
-				var i3 := m.vertex(tip + Vector3(0, -0.12 * long, 0), nn, c.lightened(0.1))
-				m.tri(i0, i1, i2)
-				m.tri(i2, i1, i3)
-		m.rod(at, mid, 0.007, LEAF.darkened(0.3), 4)
+		var far := dir.length() * r.randf_range(0.95, 1.25)
+		var c := LEAF.lerp(LEAF_2, r.randf()).darkened(r.randf() * 0.2)
+		m.leaf(at, dir, far, (0.11 + 0.08 * r.randf()) * long * 0.8, r.randf_range(0.7, 1.5), c.darkened(0.3), c.lightened(0.08))
 
 # ---------- furniture ----------
 
 static func _model(m: Mold, kind: String, look: int) -> void:
 	match kind:
 		"desk":
-			var top: Color = [OAK, WHITE, OAK, Color("c9b9a4")][look]
-			m.look(0.5).box(Vector3(0, 0.735, -0.5), Vector3(1.84, 0.04, 0.82), top, 0.012)
-			m.look(0.45, 0.5)
+			var top: Color = [OAK, Color("eceae5"), OAK, Color("b9946a")][look]
+			m.look(0.5).box(Vector3(0, 0.735, -0.5), Vector3(1.84, 0.034, 0.82), top, 0.010)
+			m.look(0.4, 0.5)
+			for s in [-1.0, 1.0]: # a frame of steel
+				m.box(Vector3(s * 0.86, 0.36, -0.82), Vector3(0.05, 0.70, 0.05), DARK, 0.01)
+				m.box(Vector3(s * 0.86, 0.36, -0.18), Vector3(0.05, 0.70, 0.05), DARK, 0.01)
+				m.box(Vector3(s * 0.86, 0.695, -0.5), Vector3(0.05, 0.04, 0.68), DARK, 0.008)
+				m.box(Vector3(s * 0.86, 0.02, -0.5), Vector3(0.06, 0.03, 0.72), DARK, 0.01)
+			m.box(Vector3(0, 0.695, -0.80), Vector3(1.70, 0.04, 0.04), DARK, 0.006)
+			m.look(0.95).box(Vector3(0, 0.72, -0.94), Vector3(1.96, 1.12, 0.045), FABRIC, 0.02)
+			for x in [-0.33, 0.33]:
+				m.box(Vector3(x, 0.72, -0.9165), Vector3(0.008, 1.10, 0.004), FABRIC.darkened(0.35), 0.0)
+			m.look(0.35, 0.7).box(Vector3(0, 1.29, -0.94), Vector3(1.97, 0.018, 0.052), STEEL, 0.006)
 			for s in [-1.0, 1.0]:
-				m.box(Vector3(s * 0.86, 0.36, -0.5), Vector3(0.045, 0.72, 0.7), DARK, 0.01)
-			m.look(0.95).box(Vector3(0, 0.66, -0.94), Vector3(1.96, 1.24, 0.05), FABRIC, 0.015)
-			m.look(0.4, 0.6).box(Vector3(0, 1.29, -0.94), Vector3(1.98, 0.03, 0.065), STEEL, 0.008)
-			_monitor(m, Vector3(0.02 if look != 2 else -0.32, 0.755, -0.68), 0.0 if look != 2 else 0.14)
+				m.box(Vector3(s * 0.975, 0.66, -0.94), Vector3(0.022, 1.26, 0.052), STEEL, 0.006)
+			_monitor(m, Vector3(0.02 if look != 2 else -0.32, 0.752, -0.68), 0.0 if look != 2 else 0.14)
 			if look == 2:
-				_monitor(m, Vector3(0.36, 0.755, -0.68), -0.18)
-			m.look(0.6)
-			m.box(Vector3(0, 0.763, -0.33), Vector3(0.43, 0.016, 0.14), Color("22262c") if look != 1 else Color("d6d9dd"), 0.006)
-			m.box(Vector3(0.32, 0.766, -0.33), Vector3(0.062, 0.022, 0.1), Color("22262c"), 0.01)
-			m.look(0.5, 0.2).box(Vector3(0.66, 0.235, -0.52), Vector3(0.2, 0.44, 0.46), Color("20242a"), 0.012)
-			m.look(0.3, 0.0, 2.5).box(Vector3(0.66, 0.4, -0.288), Vector3(0.02, 0.02, 0.006), Color("4db7ff"), 0.0)
-			m.look(0.8)
+				_monitor(m, Vector3(0.36, 0.752, -0.68), -0.18)
+			m.look(0.9).box(Vector3(0.05, 0.7535, -0.33), Vector3(0.80, 0.004, 0.30), Color("2b313a") if look != 1 else Color("59636f"), 0.002) # a mat
+			_keys(m, Vector3(-0.03, 0.756, -0.33), Color("24282e") if look != 1 else Color("d6d9dd"))
+			m.look(0.45, 0.1).box(Vector3(0.66, 0.235, -0.52), Vector3(0.2, 0.44, 0.46), Color("20242a"), 0.014)
+			m.look(0.6).box(Vector3(0.66, 0.22, -0.2875), Vector3(0.15, 0.32, 0.004), Color("0f1215"), 0.0)
+			m.look(0.3, 0.0, 2.2).box(Vector3(0.66, 0.415, -0.2875), Vector3(0.07, 0.006, 0.004), Color("4db7ff"), 0.0)
+			m.look(0.5).box(Vector3(-0.60, 0.30, -0.50), Vector3(0.40, 0.56, 0.56), Color("dcdfe2"), 0.012) # drawers
+			for k in 3:
+				m.box(Vector3(-0.60, 0.14 + k * 0.18, -0.215), Vector3(0.375, 0.165, 0.016), Color("eceef0"), 0.006)
+				m.look(0.3, 0.8).box(Vector3(-0.60, 0.195 + k * 0.18, -0.204), Vector3(0.14, 0.012, 0.014), Color("8b939b"), 0.004)
+				m.look(0.5)
 			match look:
 				0:
-					_mug(m, Vector3(-0.58, 0.755, -0.4), ORANGE)
-					m.look(0.85).box(Vector3(-0.6, 0.775, -0.68), Vector3(0.22, 0.035, 0.3), Color("e9e4d8"), 0.004)
+					_mug(m, Vector3(-0.50, 0.752, -0.36), ORANGE)
+					for k in 3:
+						m.look(0.85).box(Vector3(-0.66 + k * 0.006, 0.759 + k * 0.012, -0.66), Vector3(0.22, 0.011, 0.3), [Color("e9e4d8"), Color("cfd6dc"), Color("f3f1ea")][k], 0.002)
+					m.look(0.4).rod(Vector3(-0.72, 0.795, -0.60), Vector3(-0.60, 0.795, -0.52), 0.004, Color("22537f"), 6)
 				1:
-					m.look(0.85).box(Vector3(-0.62, 0.8, -0.7), Vector3(0.05, 0.24 - 0.14, 0.2), RED, 0.004)
-					m.box(Vector3(-0.56, 0.805, -0.7), Vector3(0.05, 0.11, 0.2), TEAL, 0.004)
-					_mug(m, Vector3(0.6, 0.755, -0.36), WHITE)
+					for k in 4:
+						m.look(0.8).box(Vector3(-0.78 + k * 0.045, 0.752 + 0.12 + 0.012 * (k % 3), -0.74), Vector3(0.036, 0.24 + 0.024 * (k % 3), 0.18), [RED, TEAL, Color("d7a441"), Color("3c5a86")][k], 0.004)
+					_mug(m, Vector3(0.62, 0.752, -0.36), WHITE)
+					m.look(0.35, 0.6).cylinder(Vector3(-0.56, 0.752, -0.42), 0.085, 0.014, DARK, 18) # a lamp
+					m.rod(Vector3(-0.56, 0.76, -0.42), Vector3(-0.68, 1.08, -0.56), 0.009, DARK, 6)
+					m.rod(Vector3(-0.68, 1.08, -0.56), Vector3(-0.46, 1.20, -0.46), 0.009, DARK, 6)
+					m.turn(Vector3(-0.44, 1.12, -0.45), [Vector2(0.075, 0.0), Vector2(0.05, 0.06), Vector2(0.018, 0.09)], DARK, 14)
+					m.look(0.5, 0.0, 1.6).cylinder(Vector3(-0.44, 1.125, -0.45), 0.055, 0.006, Color("ffe6b4"), 12)
 				2:
-					_mug(m, Vector3(-0.68, 0.755, -0.38), Color("3a6fb0"))
+					_mug(m, Vector3(-0.74, 0.752, -0.36), Color("3a6fb0"))
+					m.look(0.4).box(Vector3(0.62, 0.757, -0.34), Vector3(0.075, 0.009, 0.15), Color("12151a"), 0.004)
 				3:
-					m.look(0.8).cylinder(Vector3(-0.66, 0.755, -0.7), 0.055, 0.09, POT, 10)
-					_leaves(m, 5, Vector3(-0.66, 0.83, -0.7), 0.1, 0.2, 9, 0.6)
-					m.look(0.85).box(Vector3(0.56, 0.762, -0.4), Vector3(0.21, 0.01, 0.29), Color("f3f1ea"), 0.002)
-			_chair(m, Vector3(0, 0, 0.27), PI, [Color("3d4653"), Color("2f5d77"), Color("3d4653"), Color("7a4030")][look])
+					m.look(0.6).turn(Vector3(-0.68, 0.752, -0.7), [Vector2(0.0, 0.0), Vector2(0.045, 0.0), Vector2(0.062, 0.09), Vector2(0.055, 0.09), Vector2(0.0, 0.08)], POT, 14)
+					_leaves(m, 5, Vector3(-0.68, 0.83, -0.7), 0.13, 0.2, 13, 0.55)
+					m.look(0.85).box(Vector3(-0.44, 0.758, -0.40), Vector3(0.21, 0.012, 0.29), Color("f3f1ea"), 0.002)
+			_chair(m, Vector3(0, 0, 0.27), PI, [Color("3d4653"), Color("2f5d77"), Color("5a6470"), Color("8a4a36")][look])
 		"boss":
 			m.look(0.3).box(Vector3(0, 0.75, 0.0), Vector3(2.3, 0.06, 0.95), Color("6b4329"), 0.018)
 			for s in [-1.0, 1.0]:
@@ -152,7 +191,9 @@ static func _model(m: Mold, kind: String, look: int) -> void:
 					m.look(0.3)
 			m.box(Vector3(0, 0.42, 0.36), Vector3(1.3, 0.6, 0.03), Color("5a3722"), 0.01)
 			_monitor(m, Vector3(0.45, 0.78, 0.14), PI + 0.25, 0.7, 0.4)
-			m.look(0.6).box(Vector3(0.05, 0.79, -0.22), Vector3(0.4, 0.014, 0.13), Color("22262c"), 0.005)
+			m.at = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+			_keys(m, Vector3(-0.05, 0.782, 0.22), Color("22262c"))
+			m.at = Transform3D.IDENTITY
 			m.look(0.85).box(Vector3(-0.6, 0.795, 0.0), Vector3(0.24, 0.03, 0.31), Color("e9e4d8"), 0.004)
 			m.look(0.25, 0.9).cylinder(Vector3(-0.85, 0.78, 0.25), 0.07, 0.02, Color("c9a55a"), 12)
 			m.rod(Vector3(-0.85, 0.8, 0.25), Vector3(-0.85, 1.08, 0.2), 0.01, Color("c9a55a"))
@@ -313,35 +354,50 @@ static func _model(m: Mold, kind: String, look: int) -> void:
 				_chair(m, Vector3(sin(a) * -0.98, 0, cos(a) * -0.98), a, [ORANGE, TEAL, ORANGE, TEAL][k].darkened(0.15), false)
 		"sofa", "armchair":
 			var w: float = 1.86 if kind == "sofa" else 0.86
-			var c := Color("3f6d74") if kind == "sofa" else Color("b5652f")
+			var c := Color("4a727b") if kind == "sofa" else Color("b0683a")
+			var square := 5.0
 			m.look(0.95)
-			m.box(Vector3(0, 0.22, -0.02), Vector3(w, 0.26, 0.82), c.darkened(0.12), 0.05)
-			m.box(Vector3(0, 0.52, -0.34), Vector3(w, 0.62, 0.22), c, 0.08)
+			m.box(Vector3(0, 0.24, -0.02), Vector3(w - 0.06, 0.20, 0.80), c.darkened(0.18), 0.04)
+			m.loft([[Vector3(0, 0.30, -0.36), 0.0, 0.0], [Vector3(0, 0.31, -0.36), w / 2.0 - 0.10, 0.09, 0.0, square], [Vector3(0, 0.55, -0.37), w / 2.0 - 0.06, 0.125, 0.0, square], [Vector3(0, 0.74, -0.39), w / 2.0 - 0.06, 0.115, 0.0, square], [Vector3(0, 0.82, -0.40), w / 2.0 - 0.09, 0.08, 0.0, 4.0], [Vector3(0, 0.84, -0.40), 0.0, 0.0]], c, 32)
 			for s in [-1.0, 1.0]:
-				m.box(Vector3(s * (w / 2.0 - 0.09), 0.42, 0.0), Vector3(0.18, 0.42, 0.8), c, 0.07)
+				m.loft([[Vector3(s * (w / 2.0 - 0.09), 0.13, 0.0), 0.0, 0.0], [Vector3(s * (w / 2.0 - 0.09), 0.14, 0.0), 0.075, 0.39, 0.0, square], [Vector3(s * (w / 2.0 - 0.09), 0.50, 0.0), 0.088, 0.41, 0.0, square], [Vector3(s * (w / 2.0 - 0.09), 0.60, 0.0), 0.078, 0.395, 0.0, 4.0], [Vector3(s * (w / 2.0 - 0.09), 0.625, 0.0), 0.040, 0.36, 0.0, 3.0], [Vector3(s * (w / 2.0 - 0.09), 0.628, 0.0), 0.0, 0.0]], c, 24)
 			var n := 2 if kind == "sofa" else 1
 			for k in n:
-				m.box(Vector3((k - (n - 1) / 2.0) * 0.75, 0.4, 0.06), Vector3(0.73 if n == 2 else 0.5, 0.15, 0.6), c.lightened(0.07), 0.05)
+				var x := (k - (n - 1) / 2.0) * 0.76
+				var half := 0.375 if n == 2 else 0.245
+				m.loft([[Vector3(x, 0.33, 0.05), 0.0, 0.0], [Vector3(x, 0.335, 0.05), half - 0.03, 0.30, 0.0, square], [Vector3(x, 0.38, 0.05), half, 0.33, 0.0, square], [Vector3(x, 0.44, 0.05), half, 0.33, 0.0, square], [Vector3(x, 0.480, 0.05), half - 0.04, 0.29, 0.0, 4.0], [Vector3(x, 0.492, 0.05), half * 0.5, 0.16, 0.0, 3.0], [Vector3(x, 0.492, 0.05), 0.0, 0.0]], c.lightened(0.08), 26)
+				m.loft([[Vector3(x, 0.47, -0.235), 0.0, 0.0], [Vector3(x, 0.48, -0.235), half - 0.05, 0.05, 0.0, 4.0], [Vector3(x, 0.60, -0.25), half - 0.01, 0.085, 0.0, square], [Vector3(x, 0.74, -0.28), half - 0.02, 0.075, 0.0, square], [Vector3(x, 0.80, -0.295), half - 0.08, 0.04, 0.0, 3.5], [Vector3(x, 0.805, -0.295), 0.0, 0.0]], c.lightened(0.04), 26)
 			if kind == "sofa":
-				m.at = Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(-0.55, 0.6, -0.16))
-				m.box(Vector3.ZERO, Vector3(0.36, 0.34, 0.12), ORANGE, 0.05)
-				m.at = Transform3D.IDENTITY
+				for q in [[-0.60, ORANGE, 0.10], [0.62, Color("e4ddcd"), -0.14]]:
+					var keep := m.at
+					m.at = keep * Transform3D(Basis(Vector3.UP, q[2]) * Basis(Vector3.RIGHT, -0.42) * Basis(Vector3.BACK, q[2]), Vector3(q[0], 0.67, -0.10))
+					m.loft([[Vector3(0, -0.17, 0), 0.0, 0.0], [Vector3(0, -0.168, 0), 0.15, 0.012, 0.0, 3.0], [Vector3(0, -0.10, 0), 0.165, 0.048, 0.0, 2.6], [Vector3(0, 0.0, 0), 0.158, 0.064, 0.0, 2.4], [Vector3(0, 0.10, 0), 0.165, 0.048, 0.0, 2.6], [Vector3(0, 0.168, 0), 0.15, 0.012, 0.0, 3.0], [Vector3(0, 0.17, 0), 0.0, 0.0]], q[1], 20)
+					m.at = keep
 			for s in [[-1, -1], [1, -1], [1, 1], [-1, 1]]:
-				m.look(0.5).cylinder(Vector3(s[0] * (w / 2.0 - 0.12), 0, s[1] * 0.28), 0.028, 0.1, Color("3a2a1e"), 8)
+				m.look(0.5).rod(Vector3(s[0] * (w / 2.0 - 0.09), 0, s[1] * 0.31), Vector3(s[0] * (w / 2.0 - 0.13), 0.15, s[1] * 0.27), 0.014, Color("6b4a33"), 8, 0.024)
 		"rack", "locker":
 			var tall := 2.02 if kind == "rack" else 1.45
-			m.look(0.42, 0.5).box(Vector3(0, tall / 2.0, -0.02), Vector3(0.78, tall, 0.92), Color("1a1f26"), 0.014)
-			m.look(0.35, 0.7)
-			for s in [-1.0, 1.0]:
-				m.box(Vector3(s * 0.36, tall / 2.0, 0.445), Vector3(0.04, tall - 0.06, 0.025), Color("3a424d"), 0.006)
+			m.look(0.45, 0.35).box(Vector3(0, tall / 2.0, -0.02), Vector3(0.78, tall, 0.92), Color("1d2229"), 0.012)
+			for s in [-1.0, 1.0]: # panels at the sides
+				for k in 2:
+					m.look(0.4, 0.35).box(Vector3(s * 0.392, tall * (0.27 + 0.46 * k), -0.03), Vector3(0.008, tall * 0.43, 0.82), Color("282f38"), 0.003)
+				m.look(0.35, 0.7).box(Vector3(s * 0.365, tall / 2.0, 0.448), Vector3(0.045, tall - 0.05, 0.03), Color("4a535f"), 0.006)
+				for k in 4: # feet
+					m.look(0.5).cylinder(Vector3(s * 0.32, -0.02, -0.38 + (k % 2) * 0.72), 0.03, 0.03, Color("0f1215"), 8)
+			m.look(0.35, 0.7).box(Vector3(0, tall - 0.045, 0.448), Vector3(0.70, 0.05, 0.03), Color("4a535f"), 0.006)
+			m.box(Vector3(0, 0.05, 0.448), Vector3(0.70, 0.06, 0.03), Color("4a535f"), 0.006)
+			m.look(0.4, 0.0, 1.3).box(Vector3(0, tall - 0.045, 0.4645), Vector3(0.20, 0.010, 0.003), Color("5cc3ff") if kind == "locker" else ORANGE, 0.0)
 			m.on("led")
-			var h := tall - 0.2
-			m.quad([Vector3(-0.33, 0.1, 0.4495), Vector3(0.33, 0.1, 0.4495), Vector3(0.33, 0.1 + h, 0.4495), Vector3(-0.33, 0.1 + h, 0.4495)], [Vector3(0, 0, 1)], Color.WHITE, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+			var h := tall - 0.16
+			m.quad([Vector3(-0.343, 0.08, 0.4495), Vector3(0.343, 0.08, 0.4495), Vector3(0.343, 0.08 + h, 0.4495), Vector3(-0.343, 0.08 + h, 0.4495)], [Vector3(0, 0, 1)], Color.WHITE, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
 			m.on("solid")
-			m.look(0.5, 0.4)
-			for k in 5: # cooling slots on top
-				m.box(Vector3(0, tall + 0.004, -0.3 + k * 0.13), Vector3(0.52, 0.014, 0.05), Color("0c0f13"), 0.003)
-			m.look(0.6).rod(Vector3(0.25, tall, -0.3), Vector3(0.25, 2.5, -0.3), 0.035, Color("e0812f") if kind == "rack" else Color("3f6fb5"), 8)
+			for k in 2: # fans on top
+				m.look(0.5, 0.3).cylinder(Vector3(-0.17 + k * 0.34, tall - 0.002, 0.05), 0.145, 0.012, Color("0d1013"), 20)
+				for q in 5:
+					var a := TAU * q / 5.0
+					m.look(0.4, 0.4).rod(Vector3(-0.17 + k * 0.34, tall + 0.012, 0.05), Vector3(-0.17 + k * 0.34 + cos(a) * 0.13, tall + 0.012, 0.05 + sin(a) * 0.13), 0.008, Color("4a535f"), 4)
+			for k in 3: # cables go up in a bundle
+				m.look(0.6).rod(Vector3(0.18 + k * 0.05, tall, -0.33), Vector3(0.20 + k * 0.035, 2.5, -0.33), 0.018, [Color("e0812f"), Color("3f6fb5"), Color("d9b23a")][k] if kind == "rack" else [Color("3f6fb5"), Color("5b8fd0"), Color("9aa3ad")][k], 7)
 		"pod": # denser: lights on the whole front, cold water from above
 			m.look(0.38, 0.55).box(Vector3(0, 1.1, -0.02), Vector3(0.92, 2.2, 0.94), Color("14181e"), 0.016)
 			m.look(0.35, 0.7)
@@ -573,81 +629,122 @@ static func _model(m: Mold, kind: String, look: int) -> void:
 
 const HAIR := 6
 
+const SKULL := [[1.528, 0.030, 0.026, 0.052], [1.540, 0.046, 0.044, 0.042], [1.560, 0.063, 0.064, 0.030], [1.590, 0.079, 0.086, 0.017], [1.625, 0.089, 0.100, 0.010], [1.662, 0.095, 0.107, 0.005], [1.700, 0.097, 0.110, -0.001], [1.738, 0.090, 0.103, -0.006], [1.768, 0.072, 0.083, -0.010], [1.790, 0.042, 0.049, -0.012], [1.798, 0.0, 0.0, -0.012]] # height, half width, half depth, how far forward
+
+## Hair that follows the head from a height upwards: grow makes it thicker, back moves it off the forehead.
+static func _cap(m: Mold, from: float, grow: float, back: float, lift: float) -> void:
+	var rings := []
+	for q in SKULL:
+		if q[0] >= from:
+			if rings.is_empty():
+				rings.append([Vector3(0, q[0] + lift, q[3] - back), q[1] * grow * 0.9, q[2] * grow * 0.9])
+			rings.append([Vector3(0, q[0] + lift + 0.004, q[3] - back), q[1] * grow, q[2] * grow])
+	m.loft(rings, Color.WHITE, 18)
+
 ## extra: 1 a beard, 2 glasses, 3 both.
 static func person(hair: int, wide: bool, extra := 0) -> ArrayMesh:
 	var key := "person %d %s %d" % [hair, wide, extra]
 	if _meshes.has(key):
 		return _meshes[key]
 	var m := Mold.new()
-	var s := 1.0 if wide else 0.9
+	m.body = true
 	var part := func(limb: float, cloth: float):
 		m.bone = limb
 		m.look(cloth)
+	var beard: bool = extra & 1 or hair == 4
 	# trunk: hips and shirt
 	part.call(0.0, 3.0)
-	m.at = Transform3D(Basis.from_scale(Vector3(1.0, 1.0, 0.68)), Vector3.ZERO)
-	m.turn(Vector3(0, 0.88, 0), [Vector2(0.0, 0.0), Vector2(0.13, 0.0), Vector2(0.17, 0.05), Vector2(0.165 * s, 0.14)], Color.WHITE, 14)
+	var hips := 0.0 if wide else 0.014 # nothing shows below a narrow shirt
+	m.loft([[Vector3(0, 0.842, 0), 0.0, 0.0], [Vector3(0, 0.850, 0), 0.090, 0.070], [Vector3(0, 0.880, -0.004), 0.142, 0.102], [Vector3(0, 0.925, -0.004), 0.160, 0.115 - hips * 0.5], [Vector3(0, 0.965, 0), 0.154 - hips, 0.106 - hips], [Vector3(0, 1.0, 0), 0.140 - hips, 0.095 - hips]], Color.WHITE, 18)
 	part.call(0.0, 2.0)
-	m.turn(Vector3(0, 0.99, 0), [Vector2(0.172, 0.0), Vector2(0.165 * s, 0.08), Vector2(0.185 * s, 0.24), Vector2(0.205 * s, 0.38), Vector2(0.185 * s, 0.455), Vector2(0.075, 0.505), Vector2(0.0, 0.51)], Color.WHITE, 16)
-	m.at = Transform3D.IDENTITY
+	var trunk := []
+	for q in [[0.943, 0.154, 0.106, 0.0], [0.947, 0.166, 0.118, 0.0], [0.99, 0.162, 0.114, 0.0], [1.06, 0.156, 0.110, 0.0], [1.14, 0.164, 0.115, 0.002], [1.22, 0.178, 0.124, 0.005], [1.29, 0.190, 0.127, 0.005], [1.35, 0.196, 0.121, 0.002], [1.40, 0.188, 0.107, -0.003], [1.435, 0.158, 0.090, -0.008], [1.46, 0.108, 0.074, -0.008], [1.478, 0.070, 0.064, -0.004], [1.486, 0.060, 0.058, -0.002], [1.482, 0.050, 0.050, -0.002]]:
+		var w := 1.0
+		var d := 1.0
+		if not wide: # narrower shoulders and waist
+			w = lerpf(1.0, 0.84, smoothstep(0.96, 1.08, q[0])) if q[0] < 1.08 else lerpf(0.84, 0.90, smoothstep(1.08, 1.35, q[0]))
+			d = 0.90 + 0.20 * exp(-pow((q[0] - 1.27) / 0.055, 2.0))
+		trunk.append([Vector3(0, q[0], q[3] + (0.006 if not wide and absf(q[0] - 1.27) < 0.06 else 0.0)), q[1] * w, q[2] * d, 0.0, 2.35])
+	m.loft(trunk, Color.WHITE, 22)
 	# neck and head
 	part.call(1.0, 0.0)
-	m.cylinder(Vector3(0, 1.47, 0.0), 0.05, 0.09, Color.WHITE, 10)
-	m.ball(Vector3(0, 1.645, 0.012), Vector3(0.092, 0.118, 0.105), Color.WHITE, 16)
-	m.ball(Vector3(0, 1.625, 0.118), Vector3(0.014, 0.02, 0.018), Color.WHITE, 6)
+	var neck := 1.0 if wide else 0.86
+	m.loft([[Vector3(0, 1.44, -0.006), 0.056 * neck, 0.055], [Vector3(0, 1.49, -0.004), 0.050 * neck, 0.052], [Vector3(0, 1.56, 0.004), 0.050 * neck, 0.054]], Color.WHITE, 14)
+	part.call(1.0, 0.2 if beard else 0.0)
+	var head := [[Vector3(0, 1.524, 0.054), 0.0, 0.0]]
+	for q in SKULL:
+		head.append([Vector3(0, q[0], q[3]), q[1] * (1.0 if wide else 0.96) + (0.004 if beard and q[0] < 1.6 else 0.0), q[2] + (0.004 if beard and q[0] < 1.6 else 0.0), 0.0, 2.15])
+	m.loft(head, Color.WHITE, 24)
+	part.call(1.0, 0.0)
+	m.loft([[Vector3(0, 1.616, 0.106), 0.0, 0.0], [Vector3(0, 1.620, 0.109), 0.012, 0.012], [Vector3(0, 1.630, 0.111), 0.0125, 0.013], [Vector3(0, 1.648, 0.106), 0.008, 0.010], [Vector3(0, 1.668, 0.100), 0.006, 0.008]], Color.WHITE, 10)
 	for x in [-1.0, 1.0]:
-		m.ball(Vector3(x * 0.093, 1.64, 0.005), Vector3(0.014, 0.026, 0.02), Color.WHITE, 6)
-	part.call(1.0, 4.0)
-	for x in [-1.0, 1.0]:
-		m.ball(Vector3(x * 0.034, 1.652, 0.108), Vector3(0.01, 0.013, 0.008), Color("1b1e22"), 6)
+		m.ball(Vector3(x * 0.096, 1.650, -0.002), Vector3(0.012, 0.024, 0.017), Color.WHITE, 8)
 	part.call(1.0, 1.0)
 	match hair:
 		0: # short
-			m.ball(Vector3(0, 1.69, -0.012), Vector3(0.1, 0.092, 0.108), Color.WHITE, 14)
+			_cap(m, 1.60, 1.075, 0.020, 0.012)
+			m.loft([[Vector3(0, 1.752, 0.052), 0.0, 0.0], [Vector3(0, 1.758, 0.050), 0.068, 0.036], [Vector3(0, 1.782, 0.036), 0.074, 0.052], [Vector3(0, 1.808, 0.012), 0.058, 0.055], [Vector3(0, 1.818, 0.0), 0.0, 0.0]], Color.WHITE, 16)
 		1: # long
-			m.ball(Vector3(0, 1.69, -0.012), Vector3(0.103, 0.09, 0.11), Color.WHITE, 14)
-			m.box(Vector3(0, 1.57, -0.075), Vector3(0.19, 0.27, 0.075), Color.WHITE, 0.036)
+			_cap(m, 1.56, 1.11, 0.022, 0.012)
+			m.loft([[Vector3(0, 1.335, -0.098), 0.0, 0.0], [Vector3(0, 1.345, -0.098), 0.060, 0.016], [Vector3(0, 1.42, -0.092), 0.090, 0.028], [Vector3(0, 1.52, -0.072), 0.102, 0.042], [Vector3(0, 1.62, -0.046), 0.106, 0.066], [Vector3(0, 1.72, -0.034), 0.098, 0.078]], Color.WHITE, 16)
+			for x in [-1.0, 1.0]: # beside the face
+				m.loft([[Vector3(x * 0.098, 1.46, 0.022), 0.0, 0.0], [Vector3(x * 0.098, 1.475, 0.022), 0.012, 0.020], [Vector3(x * 0.103, 1.58, 0.028), 0.016, 0.030], [Vector3(x * 0.096, 1.68, 0.030), 0.018, 0.036], [Vector3(x * 0.062, 1.76, 0.034), 0.030, 0.040], [Vector3(x * 0.03, 1.79, 0.026), 0.0, 0.0]], Color.WHITE, 10)
 		2: # bun
-			m.ball(Vector3(0, 1.688, -0.01), Vector3(0.101, 0.088, 0.108), Color.WHITE, 14)
-			m.ball(Vector3(0, 1.76, -0.09), Vector3.ONE * 0.052, Color.WHITE, 10)
+			_cap(m, 1.58, 1.065, 0.020, 0.011)
+			m.ball(Vector3(0, 1.782, -0.098), Vector3(0.050, 0.046, 0.046), Color.WHITE, 12)
+			m.ball(Vector3(0, 1.758, -0.082), Vector3(0.036, 0.02, 0.03), Color.WHITE, 10)
 		3: # curly
-			for k in 9:
-				var a := TAU * k / 9.0
-				m.ball(Vector3(cos(a) * 0.07, 1.71 + 0.02 * (k % 2), sin(a) * 0.072 - 0.02), Vector3.ONE * 0.05, Color.WHITE, 8)
-			m.ball(Vector3(0, 1.755, -0.01), Vector3.ONE * 0.062, Color.WHITE, 8)
+			_cap(m, 1.60, 1.06, 0.018, 0.010)
+			for k in 34:
+				var y := 1.0 - 1.15 * (k + 0.5) / 34.0
+				var a := k * 2.399963
+				var o := Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+				if o.z > 0.55 and o.y < 0.45:
+					continue
+				m.ball(Vector3(0, 1.706, -0.018) + o * Vector3(0.100, 0.106, 0.108), Vector3.ONE * (0.034 + 0.007 * sin(k * 2.7)), Color.WHITE, 10)
 		4: # cropped, with a beard
-			m.ball(Vector3(0, 1.678, -0.012), Vector3(0.096, 0.092, 0.104), Color.WHITE, 14)
-			m.ball(Vector3(0, 1.578, 0.05), Vector3(0.07, 0.055, 0.066), Color.WHITE, 10)
+			_cap(m, 1.625, 1.035, 0.012, 0.006)
 		5: # side parting
-			m.ball(Vector3(0.012, 1.692, -0.012), Vector3(0.104, 0.09, 0.11), Color.WHITE, 14)
-			m.box(Vector3(0.03, 1.748, 0.05), Vector3(0.14, 0.045, 0.1), Color.WHITE, 0.022)
-	if extra & 1 and hair != 4:
-		m.ball(Vector3(0, 1.578, 0.05), Vector3(0.07, 0.055, 0.066), Color.WHITE, 10)
+			_cap(m, 1.60, 1.075, 0.020, 0.012)
+			var keep := m.at
+			m.at = keep * Transform3D(Basis(Vector3.BACK, -0.24), Vector3(0.018, 1.772, 0.030))
+			m.loft([[Vector3(0, -0.026, 0.026), 0.0, 0.0], [Vector3(0, -0.018, 0.024), 0.082, 0.050], [Vector3(0, 0.010, 0.010), 0.086, 0.068], [Vector3(0, 0.034, -0.012), 0.062, 0.064], [Vector3(0, 0.044, -0.02), 0.0, 0.0]], Color.WHITE, 16)
+			m.at = keep
 	if extra & 2:
 		part.call(1.0, 4.0)
+		var wire := Color("1b1e23")
 		for x in [-1.0, 1.0]:
-			m.box(Vector3(x * 0.036, 1.652, 0.118), Vector3(0.05, 0.036, 0.008), Color("15181c"), 0.008)
-			m.rod(Vector3(x * 0.06, 1.655, 0.112), Vector3(x * 0.094, 1.655, 0.02), 0.004, Color("15181c"), 5)
+			for q in 12:
+				var a := TAU * q / 12.0
+				var b := TAU * (q + 1) / 12.0
+				m.rod(Vector3(x * 0.037 + cos(a) * 0.023, 1.661 + sin(a) * 0.019, 0.118), Vector3(x * 0.037 + cos(b) * 0.023, 1.661 + sin(b) * 0.019, 0.118), 0.0026, wire, 4)
+			m.rod(Vector3(x * 0.060, 1.664, 0.117), Vector3(x * 0.099, 1.664, 0.0), 0.0026, wire, 4)
+		m.rod(Vector3(-0.014, 1.664, 0.119), Vector3(0.014, 1.664, 0.119), 0.0024, wire, 4)
 	# limbs
+	var s := 1.0 if wide else 0.88
+	var t := 1.0 if wide else 0.90
 	for d in [[-1.0, 2.0, 6.0], [1.0, 4.0, 8.0]]:
 		var x: float = d[0]
 		part.call(d[1], 2.0)
-		m.ball(Vector3(x * 0.196 * s, 1.418, 0), Vector3(0.052, 0.046, 0.05), Color.WHITE, 10)
-		m.rod(Vector3(x * 0.235, 1.13, 0), Vector3(x * 0.206, 1.42, 0), 0.04, Color.WHITE, 10, 0.047)
-		part.call(d[1] + 1.0, 2.0)
-		m.ball(Vector3(x * 0.235, 1.14, 0), Vector3.ONE * 0.044, Color.WHITE, 8)
-		m.rod(Vector3(x * 0.24, 0.94, 0.005), Vector3(x * 0.235, 1.14, 0), 0.035, Color.WHITE, 10, 0.043)
+		var sleeve := []
+		for q in [[0.946, 0.238, 0.026, 0.029, 1.0], [0.949, 0.238, 0.032, 0.036, 1.0], [1.03, 0.238, 0.037, 0.040, 1.0], [1.09, 0.236, 0.040, 0.043, 0.86], [1.14, 0.234, 0.042, 0.045, 0.5], [1.19, 0.231, 0.044, 0.047, 0.14], [1.27, 0.225, 0.048, 0.052, 0.0], [1.35, 0.215, 0.054, 0.058, 0.0], [1.40, 0.200, 0.055, 0.060, 0.0], [1.435, 0.178, 0.044, 0.050, 0.0], [1.452, 0.158, 0.0, 0.0, 0.0]]:
+			sleeve.append([Vector3(x * q[1] * (1.0 if wide else lerpf(0.97, 0.90, smoothstep(1.1, 1.4, q[0]))), q[0], 0.0), q[2] * s, q[3] * s, q[4]])
+		m.loft(sleeve, Color.WHITE, 14)
 		part.call(d[1] + 1.0, 0.0)
-		m.rod(Vector3(x * 0.24, 0.89, 0.006), Vector3(x * 0.24, 0.95, 0.005), 0.03, Color.WHITE, 8, 0.028)
-		m.box(Vector3(x * 0.24, 0.845, 0.012), Vector3(0.035, 0.1, 0.07), Color.WHITE, 0.016)
+		var hx: float = x * 0.238 * (1.0 if wide else 0.97)
+		m.loft([[Vector3(hx, 0.768, 0.018), 0.0, 0.0], [Vector3(hx, 0.774, 0.018), 0.010, 0.022], [Vector3(hx, 0.800, 0.016), 0.014, 0.032], [Vector3(hx, 0.835, 0.012), 0.017, 0.038], [Vector3(hx, 0.870, 0.007), 0.018, 0.037], [Vector3(hx, 0.905, 0.003), 0.020, 0.027], [Vector3(hx, 0.960, 0.0), 0.023, 0.026]], Color.WHITE, 10)
+		m.loft([[Vector3(hx - x * 0.012, 0.812, 0.058), 0.0, 0.0], [Vector3(hx - x * 0.012, 0.818, 0.057), 0.0085, 0.009], [Vector3(hx - x * 0.009, 0.850, 0.045), 0.011, 0.012], [Vector3(hx - x * 0.004, 0.884, 0.024), 0.012, 0.014]], Color.WHITE, 8)
 		part.call(d[2], 3.0)
-		m.rod(Vector3(x * 0.095, 0.5, 0.01), Vector3(x * 0.09, 0.95, 0), 0.058, Color.WHITE, 12, 0.082)
-		part.call(d[2] + 1.0, 3.0)
-		m.ball(Vector3(x * 0.095, 0.5, 0.01), Vector3.ONE * 0.058, Color.WHITE, 10)
-		m.rod(Vector3(x * 0.1, 0.075, 0), Vector3(x * 0.095, 0.5, 0.01), 0.046, Color.WHITE, 12, 0.057)
-		part.call(d[2] + 1.0, 4.0)
-		m.box(Vector3(x * 0.1, 0.042, 0.045), Vector3(0.088, 0.084, 0.25), Color("22252b"), 0.03)
-	_meshes[key] = m.mesh({"solid": Mats.person()})
+		var leg := []
+		for q in [[0.052, 0.101, 0.046, 0.052, 0.004, 1.0], [0.056, 0.101, 0.054, 0.062, 0.004, 1.0], [0.16, 0.100, 0.054, 0.061, 0.0, 1.0], [0.32, 0.099, 0.059, 0.065, -0.004, 1.0], [0.43, 0.097, 0.060, 0.066, 0.002, 0.86], [0.50, 0.096, 0.063, 0.070, 0.008, 0.5], [0.57, 0.095, 0.067, 0.074, 0.006, 0.14], [0.70, 0.092, 0.076, 0.083, 0.002, 0.0], [0.83, 0.088, 0.084, 0.093, 0.0, 0.0], [0.91, 0.085, 0.084, 0.096, -0.002, 0.0], [0.96, 0.078, 0.066, 0.078, -0.002, 0.0], [0.975, 0.075, 0.0, 0.0, 0.0, 0.0]]:
+			leg.append([Vector3(x * q[1] * (1.0 if wide else 0.95), q[0], q[4]), q[2] * t, q[3] * t, q[5]])
+		m.loft(leg, Color.WHITE, 14)
+		part.call(d[2] + 1.0, 5.0)
+		var keep := m.at # shoes: rings from the heel to the toe
+		m.at = keep * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(x * 0.101, 0.0, 0.0))
+		m.loft([[Vector3(0, -0.076, -0.036), 0.0, 0.0, 1.0], [Vector3(0, -0.072, -0.036), 0.032, 0.034, 1.0, 3.2], [Vector3(0, -0.040, -0.042), 0.040, 0.042, 1.0, 3.2], [Vector3(0, 0.020, -0.040), 0.040, 0.040, 1.0, 3.2], [Vector3(0, 0.075, -0.032), 0.043, 0.032, 1.0, 3.2], [Vector3(0, 0.125, -0.027), 0.044, 0.027, 1.0, 3.0], [Vector3(0, 0.165, -0.024), 0.034, 0.022, 1.0, 2.6], [Vector3(0, 0.182, -0.020), 0.0, 0.0, 1.0]], Color.WHITE, 14)
+		m.at = keep
+	_meshes[key] = m.light_mesh({"solid": Mats.person()})
 	return _meshes[key]
 
 ## A robot at work. look: 0 on wheels, 1 on tracks, 2 on two legs.

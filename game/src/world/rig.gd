@@ -78,7 +78,7 @@ func turn(quarter: int) -> void:
 
 func drag_turn(d: Vector2) -> void:
 	yaw -= d.x * 0.0055
-	pitch = clampf(pitch + d.y * 0.0045, deg_to_rad(18.0), deg_to_rad(84.0))
+	pitch = clampf(pitch + d.y * 0.0045, deg_to_rad(7.0), deg_to_rad(84.0))
 	_yaw = yaw
 	_pitch = pitch
 
@@ -154,4 +154,4 @@ func step(delta: float, keys: bool, edge := Vector2.ZERO) -> void:
 	a.dof_blur_far_transition = _far * 0.9 + 6.0
 	a.dof_blur_near_distance = _far * 0.5
 	a.dof_blur_near_transition = _far * 0.3
-	camera.far = 300.0 + _far * 6.0
+	camera.far = 1300.0 + _far * 6.0

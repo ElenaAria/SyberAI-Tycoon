@@ -9,9 +9,15 @@ var env: Environment
 var lights := [] # one lamp for each room, for the evening
 var level := 0 # lamps above the floor in view stay off
 var night := 0.0 # how dark it is: 0 to 1
+var eye := 60.0 # how far away the camera is
 var _made := ""
-var _stuff: Node3D
-var _sky: ProceduralSkyMaterial
+var _stuff: Node3D # what changes with the season
+var _fixed: Node3D # road, town, fence and parked cars: they stay
+var _base := "" # what _fixed was made for
+var _plan := {} # where the parking begins, and the doors with a path
+var _todo := [] # parts of the land that are made one in a picture, so that nothing stops
+var _sky: ShaderMaterial
+var _drift := 0.0
 const CLOSED := ["sea", "mine", "space", "moon"] # no road, no trees, no weather
 
 var terrain := "" # "", snow, sand, sea or mine
@@ -35,34 +41,46 @@ func _init() -> void:
 	add_child(sun)
 	add_child(drops)
 	env = Environment.new()
-	_sky = ProceduralSkyMaterial.new()
-	_sky.sky_horizon_color = Color("c9dbe6")
-	_sky.ground_horizon_color = Color("b9c4b4")
-	_sky.ground_bottom_color = Color("7d8a70")
+	_sky = Mats.heaven()
 	env.sky = Sky.new()
 	env.sky.sky_material = _sky
-	env.background_mode = Environment.BG_COLOR
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	env.background_mode = Environment.BG_SKY
 	env.background_color = Color("a9bfae")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_white = 5.5
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_agx_contrast = 1.34
+	env.tonemap_agx_white = 9.0
+	env.tonemap_exposure = 1.12
 	env.ssao_enabled = true
-	env.ssao_radius = 1.1
-	env.ssao_intensity = 2.6
-	env.ssao_power = 1.7
+	env.ssao_radius = 1.3
+	env.ssao_intensity = 2.4
+	env.ssao_power = 1.6
 	env.ssao_detail = 0.6
+	env.ssao_light_affect = 0.12
+	env.ssil_radius = 4.0 # light that comes back from walls and floors
+	env.ssil_intensity = 0.8
+	env.ssr_max_steps = 48 # reflections in polished floors
+	env.ssr_fade_in = 0.12
+	env.ssr_fade_out = 1.6
+	env.ssr_depth_tolerance = 0.4
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.03
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.0
-	env.adjustment_contrast = 1.04
+	env.adjustment_contrast = 1.03
+	env.adjustment_saturation = 1.14
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 130.0
 	env.fog_depth_end = 420.0
 	env.fog_density = 0.55
+	env.fog_sky_affect = 0.0
+	env.fog_sun_scatter = 0.12
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -70,15 +88,18 @@ func _init() -> void:
 
 ## The light of the day. 24-hour clock.
 func hour(h: float) -> void:
+	if _todo:
+		(_todo.pop_front() as Callable).call()
 	var day: float = clampf(sin((h - 6.0) / 13.5 * PI), 0.0, 1.0) if h > 6.0 and h < 19.5 else 0.0
 	var low := pow(1.0 - day, 2.5)
 	var t := (h - 13.0) / 7.0
 	sun.rotation = Vector3(-deg_to_rad(lerpf(24.0, 58.0, day)), deg_to_rad(-38.0 - t * 62.0), 0)
-	sun.light_energy = lerpf(0.05, 1.55, smoothstep(0.0, 0.5, day))
-	sun.light_color = Color("fff3e0").lerp(Color("ff9d5c"), low * 0.85) if day > 0.0 else Color("9db0d2")
+	sun.light_energy = lerpf(0.34, 2.1, smoothstep(0.0, 0.5, day)) # at night it is the moon
+	sun.light_color = Color("fff1dc").lerp(Color("ff9350"), low * 0.9) if day > 0.0 else Color("8fa9dc")
 	night = 1.0 - smoothstep(0.0, 0.42, day)
-	env.ambient_light_color = Color("cfdcec").lerp(Color("6e7d9c"), night)
-	env.ambient_light_energy = lerpf(0.58, 0.34, night)
+	env.ambient_light_color = Color("d2dbe9").lerp(Color("64749c"), night)
+	env.ambient_light_energy = lerpf(0.62, 0.58, night)
+	var gold := low * (1.0 - night) * float(day > 0.0) # the hour before the sun goes down
 	env.background_color = Color("a9bfae").lerp(Color("1b2638"), night)
 	env.fog_light_color = Color("bccfd2").lerp(Color("1b2638"), night)
 	# the sky of the day, and places without one
@@ -88,8 +109,25 @@ func hour(h: float) -> void:
 	env.background_color = env.background_color.lerp(Color("c9a877") if weather == "sand" else Color("8b98a5"), _dim * 0.75 * (1.0 - night * 0.7))
 	env.fog_light_color = env.fog_light_color.lerp(Color("cfa86c") if weather == "sand" else Color("9aa7b2"), _dim * 0.8)
 	env.fog_density = 0.55 + 0.35 * _dim
-	env.fog_depth_begin = lerpf(130.0, 28.0 if weather == "sand" else 70.0, _dim)
-	env.fog_depth_end = lerpf(420.0, 170.0 if weather == "sand" else 300.0, _dim)
+	env.fog_depth_begin = lerpf(130.0, 28.0 if weather == "sand" else 95.0, _dim)
+	env.fog_depth_end = lerpf(420.0, 170.0 if weather == "sand" else 380.0, _dim)
+	env.fog_depth_begin += maxf(0.0, eye - 60.0) # what one looks at from high above stays clear
+	env.fog_depth_end += maxf(0.0, eye - 60.0) * 2.0
+	env.background_mode = Environment.BG_COLOR if terrain in CLOSED else Environment.BG_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if terrain in CLOSED else Environment.REFLECTION_SOURCE_SKY
+	if not terrain in CLOSED:
+		var dusk := smoothstep(0.35, 0.9, night) if h > 12.0 or h < 6.0 else night
+		var top := Color("3d7cc0").lerp(Color("4d6796"), gold).lerp(Color("0a1430"), dusk)
+		var rim := Color("cfe0ea").lerp(Color("ffc089"), maxf(gold, night * (1.0 - dusk))).lerp(Color("1e2c4a"), dusk)
+		var dull := Color("c9a877") if weather == "sand" else Color("97a3af").lerp(Color("141a26"), dusk)
+		_set_sky("top", top.lerp(dull.darkened(0.1), _dim * 0.85))
+		_set_sky("rim", rim.lerp(dull.lightened(0.12), _dim * 0.85))
+		_set_sky("cloud", Color("ffffff").lerp(Color("ffd2a6"), gold).lerp(Color("2a3650"), dusk).lerp(dull.lightened(0.25), _dim * 0.7))
+		_set_sky("shade", Color("a9b8c9").lerp(Color("b98a86"), gold).lerp(Color("131b2e"), dusk).lerp(dull.darkened(0.25), _dim * 0.7))
+		_set_sky("land", env.fog_light_color)
+		_set_sky("cover", lerpf(0.42, 1.0, _dim))
+		_set_sky("dark", dusk * (1.0 - _dim))
+		env.fog_light_color = env.fog_light_color.lerp(rim, 0.55 * (1.0 - _dim))
 	if terrain in ["sea", "mine"]:
 		night = 0.75
 		sun.light_energy = 0.6 if terrain == "sea" else 0.3
@@ -113,11 +151,23 @@ func hour(h: float) -> void:
 		env.ambient_light_energy = 0.42
 	if drops.flash > 0.0:
 		env.ambient_light_energy += drops.flash * 2.2
-	if _lit != null and is_instance_valid(_lit):
-		_lit.visible = night > 0.55 and not terrain in CLOSED
+	Mats.facade().set_shader_parameter("night", night)
 	for l in lights:
 		l.light_energy = night * 1.5
 		l.visible = night > 0.02 and int(l.get_meta("floor")) <= level
+
+var _told := {} # what the sky already knows: every change makes its reflections anew
+
+func _set_sky(k: String, v: Variant) -> void:
+	if _told.has(k) and (absf(_told[k] - v) < 0.004 if v is float else Vector3(_told[k].r - v.r, _told[k].g - v.g, _told[k].b - v.b).length() < 0.004):
+		return
+	_told[k] = v
+	_sky.set_shader_parameter(k, v)
+
+## Clouds move on.
+func blow(wind: float, delta: float) -> void:
+	_drift += wind * delta * 0.004
+	_set_sky("drift", _drift)
 
 ## Season and weather of the day, for the building in view.
 func show_sky(kind: String, now: String, frost: bool, few := false) -> void:
@@ -125,6 +175,70 @@ func show_sky(kind: String, now: String, frost: bool, few := false) -> void:
 	drops.show_kind("deep" if terrain == "sea" else kind, few)
 	season = now
 	white = frost
+
+## What the ground looks like: see Mats.LAND.
+func _land() -> String:
+	return terrain if terrain != "" else ("white" if white else {"spring": "spring", "autumn": "autumn"}.get(season, ""))
+
+## Tufts of grass, flowers and small bushes on the company's land.
+func _meadow(k: int, b: Rect2i, road_z: float, taken: Dictionary, parking: float, gates: Array) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 63 + k
+	var soil: Array = Mats.LAND[_land()]
+	var c := Color(soil[0][0], soil[0][1], soil[0][2]).lerp(Color(soil[1][0], soil[1][1], soil[1][2]), 0.55)
+	var kinds := [[1900, 52.0], [90, 60.0], [70, 160.0]] # how many of 1500 square metres, and from how far they are seen
+	var big := clampf(b.get_area() / 1500.0, 1.0, 3.0)
+	var m := Mold.new()
+	if k < 2:
+		for q in 14:
+			var a := r.randf() * TAU
+			var way := Vector3(cos(a) * 0.6, 1.0, sin(a) * 0.6)
+			m.leaf(Vector3(cos(a) * 0.09, 0.0, sin(a) * 0.09) * r.randf(), way, r.randf_range(0.14, 0.32), 0.030, 0.8, Color(c.darkened(0.30), 0.86), Color(c.lightened(0.16), 0.86), 2)
+		if k == 1:
+			for q in 5:
+				var at := Vector3(r.randf_range(-0.16, 0.16), r.randf_range(0.13, 0.22), r.randf_range(-0.16, 0.16))
+				m.look(0.8).rod(Vector3(at.x, 0, at.z), at, 0.004, c.darkened(0.2), 4)
+				m.ball(at, Vector3(0.024, 0.014, 0.024), Color("e9e3d2") if _land() != "spring" else Color("e5a5c4"), 6)
+				m.ball(at + Vector3(0, 0.01, 0), Vector3(0.010, 0.008, 0.010), Color("e2b13c"), 5)
+	else:
+		for q in 3:
+			m.crown(Vector3(q * 0.34 - 0.34, 0.24, (q % 2) * 0.22), Vector3(0.36, 0.32, 0.34), c.darkened(0.12 + q * 0.05), 22, 0.42, 5 + q, 0.12)
+	var spots := []
+	for q in int(kinds[k][0] * big):
+		var x := r.randf_range(b.position.x - 9.0, b.end.x + 9.0)
+		var z := r.randf_range(b.position.y - 9.0, road_z - 2.9)
+		var free := true
+		for o in [Vector2(0, 0), Vector2(0.5, 0), Vector2(-0.5, 0), Vector2(0, 0.5), Vector2(0, -0.5)]: # nothing grows through a wall
+			free = free and not taken.has(Vector3i(floori(x + o.x), 0, floori(z + o.y)))
+		if not free or x > parking - 0.9 and z > road_z - 8.7 or gates.any(func(g): return x > g - 0.5 and x < g + 1.5):
+			continue
+		if k == 2: # bushes stand near a fence or a tree, not in front of the house
+			if x > b.position.x + 2.0 and x < b.end.x - 2.0 and z > b.position.y + 2.0:
+				continue
+		spots.append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.7, 1.35)), Vector3(x, -0.02, z)))
+	if spots.is_empty():
+		return
+	# in fields, so that only what is near is drawn
+	var fields := {}
+	for t in spots:
+		fields.get_or_add(Vector2i(floori(t.origin.x / 16.0), floori(t.origin.z / 16.0)) if k < 2 else Vector2i.ZERO, []).append(t)
+	if k < 2: # lit like the lawn they stand in
+		(m.parts.leaf.n as PackedVector3Array).fill(Vector3.UP)
+	var mesh := m.mesh(Mats.all())
+	for f in fields:
+		var n := MultiMeshInstance3D.new()
+		n.multimesh = MultiMesh.new()
+		n.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		n.multimesh.mesh = mesh
+		n.multimesh.instance_count = fields[f].size()
+		for i in fields[f].size():
+			n.multimesh.set_instance_transform(i, fields[f][i])
+		n.visibility_range_end = kinds[k][1]
+		n.visibility_range_end_margin = 10.0
+		n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if k < 2:
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_stuff.add_child(n)
 
 func show_land(c: Dictionary) -> void:
 	terrain = c.get("terrain", "")
@@ -134,36 +248,66 @@ func show_land(c: Dictionary) -> void:
 		if int(i.floor) == 0 and Build.ITEMS[i.kind].get("out", false):
 			for cell in Campus.cells_of(i.kind, i.x, i.z, 0, i.rot):
 				out[cell] = true
-	var key := str(spared) + str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys())) + terrain + (season + str(white) if terrain == "" else "")
+	var base := str(spared) + str(site) + str(c.land) + str(c.offers.map(func(o): return o.rect)) + str(c.rooms.size()) + str(c.holes.size()) + str(Campus.floors(c)) + str(hash(out.keys())) + terrain
+	var key := base + (season + str(white) if terrain == "" else "")
 	if key == _made:
 		return
 	_made = key
+	_todo = []
 	if _stuff:
 		_stuff.queue_free()
+	if terrain in CLOSED and _fixed != null:
+		_fixed.queue_free()
+		_fixed = null
 	_stuff = Node3D.new()
 	add_child(_stuff)
 	var b := Campus.bounds(c)
 	var road_z: float = b.end.y + 4.0
+	var map := Campus.map(c)
 	var r := RandomNumberGenerator.new()
-	r.seed = 77 + site * 31
+	r.seed = 78 + site * 31
 	# grass: everything, and the company's own land a little brighter
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(900, 900)
+	plane.size = Vector2(3000, 3000)
 	ground.mesh = plane
-	ground.material_override = Mats.grass(terrain if terrain != "" else ("white" if white else {"spring": "spring", "autumn": "autumn"}.get(season, "")))
+	ground.material_override = Mats.grass(_land())
 	ground.position = Vector3(b.get_center().x, -0.03, b.get_center().y)
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stuff.add_child(ground)
 	if terrain in ["space", "moon"]:
 		ground.visible = terrain == "moon"
-		_outside(b, Campus.map(c))
+		_outside(b, map)
 		_lamps(c)
 		return
 	if terrain in ["sea", "mine"]:
-		_buried(b, Campus.map(c))
+		_buried(b, map)
 		_lamps(c)
 		return
+	if _base != base or _fixed == null:
+		_base = base
+		if _fixed != null:
+			_fixed.queue_free()
+		_fixed = Node3D.new()
+		add_child(_fixed)
+		_build_fixed(c, b, road_z, map, out, site)
+		_lamps(c)
+	var taken: Dictionary = map.room.merged(out)
+	_trees(r, b, road_z, taken, _plan.px, _plan.gates)
+	_todo.append(func():
+		var soil: Array = Mats.LAND[_land()]
+		var far := Mold.new()
+		_hills(far, Vector2(b.get_center()), Color(soil[0][0], soil[0][1], soil[0][2]).lerp(Color(soil[1][0], soil[1][1], soil[1][2]), 0.4))
+		var hills := MeshInstance3D.new()
+		hills.mesh = far.mesh(Mats.all())
+		hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_stuff.add_child(hills))
+	if not _land() in ["white", "snow", "sand"]:
+		for k in 3:
+			_todo.append(_meadow.bind(k, b, road_z, taken, _plan.px, _plan.gates))
+
+## The parts of the land that look the same all year.
+func _build_fixed(c: Dictionary, b: Rect2i, road_z: float, map: Dictionary, out: Dictionary, site: int) -> void:
 	var m := Mold.new()
 	m.look(0.95)
 	# pavement, road and its lines
@@ -171,20 +315,27 @@ func show_land(c: Dictionary) -> void:
 	var long := b.size.x + 520.0
 	var mid := x0 + long / 2.0
 	m.on("floor")
-	m.glow = 4.0
-	_flat(m, Rect2(x0, road_z - 2.6, long, 2.2), 0.05, Color("b4b7b8"))
-	_flat(m, Rect2(x0, road_z + 8.4, long, 2.2), 0.05, Color("b4b7b8"))
-	_flat(m, Rect2(x0, road_z - 0.4, long, 8.8), 0.0, Color("5b5f65"))
+	m.glow = 6.0
+	_flat(m, Rect2(x0, road_z - 2.6, long, 2.2), 0.05, Color("b9b6ae"))
+	_flat(m, Rect2(x0, road_z + 8.4, long, 2.2), 0.05, Color("b9b6ae"))
+	m.glow = 5.0
+	_flat(m, Rect2(x0, road_z - 0.4, long, 8.8), 0.0, Color("54575b"))
 	m.glow = 0.0
 	m.on("solid")
-	m.box(Vector3(mid, 0.04, road_z - 0.38), Vector3(long, 0.1, 0.16), Color("9a9d9f"), 0.02)
-	m.box(Vector3(mid, 0.04, road_z + 8.38), Vector3(long, 0.1, 0.16), Color("9a9d9f"), 0.02)
+	for z in [road_z - 0.38, road_z + 8.38]:
+		m.look(0.85).box(Vector3(mid, 0.04, z), Vector3(long, 0.11, 0.17), Color("a5a6a4"), 0.02)
+	var paint := Color("dcdad0")
 	for k in int(long / 6.0):
-		_flat(m, Rect2(x0 + k * 6.0, road_z + 3.93, 3.0, 0.14), 0.02, Color("e8e6dc"))
+		_flat(m, Rect2(x0 + k * 6.0, road_z + 3.93, 3.0, 0.14), 0.012, paint)
+	for z in [road_z + 0.05, road_z + 7.8]:
+		_flat(m, Rect2(x0, z, long, 0.12), 0.012, paint.darkened(0.08))
+	for k in int(b.size.x / 24.0) + 2: # lids and gratings
+		var x := b.position.x - 8.0 + k * 24.0
+		m.look(0.6, 0.5).cylinder(Vector3(x, 0.0, road_z + 5.6), 0.34, 0.012, Color("3a3d41"), 18)
+		m.box(Vector3(x + 7.0, 0.006, road_z - 0.1), Vector3(0.9, 0.012, 0.34), Color("2c2f33"), 0.0)
 	# paths from each outer door to the pavement
-	var map := Campus.map(c)
 	m.on("floor")
-	m.glow = 4.0
+	m.glow = 6.0
 	var gates := []
 	for e in c.holes:
 		if not Build.HOLES[c.holes[e]].through:
@@ -197,11 +348,17 @@ func show_land(c: Dictionary) -> void:
 					clear = clear and not map.room.has(Vector3i(s[i].x, 0, z)) and not out.has(Vector3i(s[i].x, 0, z))
 				if clear:
 					_flat(m, Rect2(s[i].x - (0.0 if c.holes[e] == "gate" else 0.15), s[i].z, 1.0 if c.holes[e] == "gate" else 1.3, road_z - 2.6 - s[i].z), 0.03, Color("c3bfb4") if c.holes[e] != "gate" else Color("85888c"))
+					if c.holes[e] != "gate" and gates.is_empty(): # stripes to cross the road
+						m.on("solid").look(0.9)
+						for q in 8:
+							_flat(m, Rect2(s[i].x - 1.0, road_z + 0.35 + q * 1.0, 2.6, 0.5), 0.014, Color("e4e2d8"))
+						m.on("floor")
 					gates.append(s[i].x)
 	# parking beside the entrance
 	var cars := clampi(b.size.x / 12, 2, 10)
 	var px: float = b.end.x - cars * 2.9 - 1.5
-	_flat(m, Rect2(px - 0.6, road_z - 8.4, cars * 2.9 + 1.2, 5.9), 0.02, Color("6a6e74"))
+	m.glow = 5.0
+	_flat(m, Rect2(px - 0.6, road_z - 8.4, cars * 2.9 + 1.2, 5.9), 0.02, Color("5d6165"))
 	m.glow = 0.0
 	m.on("solid")
 	for k in cars + 1:
@@ -218,16 +375,17 @@ func show_land(c: Dictionary) -> void:
 		var size := to - from
 		for y in [0.35, 0.75]:
 			m.box((from + to) / 2.0 + Vector3(0, y, 0), Vector3(maxf(0.05, absf(size.x)), 0.09, maxf(0.05, absf(size.z))), Color("8d735d"), 0.01)
+	var r := RandomNumberGenerator.new()
+	r.seed = 77 + site * 31
 	if site == 0 and terrain == "":
 		_neighbours(m, r, b, road_z)
 	else: # in the country, beside a power line
 		_pylons(m, b)
 	var n := MeshInstance3D.new()
 	n.mesh = m.mesh(Mats.all())
-	_stuff.add_child(n)
-	_trees(r, b, road_z, map.room.merged(out), px, gates)
-	_cars(r, px, road_z, cars, b)
-	_lamps(c)
+	_fixed.add_child(n)
+	_cars(r, px, road_z, cars)
+	_plan = {"px": px, "gates": gates}
 
 ## Under the sea or the ground: no road, no trees. Rocks around, and what lives or lies there.
 func _buried(b: Rect2i, map: Dictionary) -> void:
@@ -398,7 +556,7 @@ func _outside(b: Rect2i, map: Dictionary) -> void:
 			for q in 26:
 				var a := r.randf() * TAU
 				var d := r.randf_range(0.4, 4.2)
-				m.look(0.9).ball(at + Vector3(cos(a) * d, 0.7, sin(a) * d), Vector3(0.5, r.randf_range(0.4, 0.9), 0.5), [Color("5f9a4a"), Color("7fb158"), Color("c9583e")][q % 3 if q % 9 == 0 else q % 2], 8)
+				m.crown(at + Vector3(cos(a) * d, 0.7, sin(a) * d), Vector3(0.5, r.randf_range(0.4, 0.9), 0.5), [Color("5f9a4a"), Color("7fb158"), Color("c9583e")][q % 3 if q % 9 == 0 else q % 2], 14, 0.5, q * 7 + k, 0.0)
 			var dome := []
 			for q in 11:
 				dome.append(Vector2(cos(PI / 2.0 * q / 10.0) * 5.0, sin(PI / 2.0 * q / 10.0) * 4.0))
@@ -476,58 +634,89 @@ func _pylons(m: Mold, b: Rect2i) -> void:
 				m.rod(from.lerp(hooks[i], a) - Vector3(0, 5.0 * a * (1.0 - a), 0), from.lerp(hooks[i], e) - Vector3(0, 5.0 * e * (1.0 - e), 0), 0.035, Color("30363c"), 4)
 		last = hooks
 
-## Plain office blocks far enough away not to distract.
+## The four sides of a house, with windows drawn by Mats.facade(), and a flat roof with a rim.
+static func _house(m: Mold, at: Vector3, size: Vector3, c: Color, kind: int, seed_: float, roof := true) -> void:
+	m.on("facade")
+	m.glow = kind
+	var was := m.bone
+	m.bone = seed_
+	var h := size / 2.0
+	for d in [[Vector3(0, 0, 1), size.x, h.z], [Vector3(1, 0, 0), size.z, h.x], [Vector3(0, 0, -1), size.x, h.z], [Vector3(-1, 0, 0), size.z, h.x]]:
+		var n: Vector3 = d[0]
+		var side: Vector3 = Vector3(n.z, 0, -n.x) * d[1] / 2.0
+		var o: Vector3 = at + n * d[2]
+		var fit: float = maxf(1.0, roundf(d[1] / [2.2, 2.4, 1.5, 2.2][kind])) * [2.2, 2.4, 1.5, 2.2][kind] # no half windows
+		m.quad([o - side, o + side, o + side + Vector3(0, size.y, 0), o - side + Vector3(0, size.y, 0)], [n], c, [Vector2(0, 0), Vector2(fit, 0), Vector2(fit, size.y), Vector2(0, size.y)])
+	m.bone = was
+	m.glow = 0.0
+	m.on("solid")
+	if not roof:
+		return
+	var y := at.y + size.y
+	m.look(0.9).box(Vector3(at.x, y + 0.02, at.z), Vector3(size.x, 0.1, size.z), Color("787b7d"), 0.0)
+	for s in [-1.0, 1.0]:
+		m.box(Vector3(at.x, y + 0.28, at.z + s * h.z), Vector3(size.x + 0.36, 0.7, 0.3), c.darkened(0.22), 0.03)
+		m.box(Vector3(at.x + s * h.x, y + 0.28, at.z), Vector3(0.3, 0.7, size.z + 0.36), c.darkened(0.22), 0.03)
+
+## The town around: houses of many kinds beside the road, and towers further away.
 func _neighbours(m: Mold, r: RandomNumberGenerator, b: Rect2i, road_z: float) -> void:
+	var walls := [Color("b9b4aa"), Color("a86a52"), Color("9aa4ae"), Color("d2c7b2"), Color("8e6f5c"), Color("c9ccce"), Color("7f8a93")]
 	for side in 2:
-		var x: float = b.position.x - 150.0
-		while x < b.end.x + 150.0:
+		var x: float = b.position.x - 170.0
+		while x < b.end.x + 170.0:
 			var w := r.randf_range(14.0, 30.0)
 			var d := r.randf_range(12.0, 22.0)
-			var h := r.randf_range(5.0, 17.0)
-			var z: float = b.position.y - b.size.y / 2.0 - 26.0 - r.randf() * 14.0 if side == 0 else road_z + 24.0 + r.randf() * 10.0
-			var c: Color = [Color("a7adb3"), Color("b7a99a"), Color("8f9aa8"), Color("c2bdb1"), Color("9c8779")][r.randi() % 5]
-			m.look(0.85).box(Vector3(x + w / 2.0, h / 2.0, z), Vector3(w, h, d), c, 0.05)
-			m.box(Vector3(x + w / 2.0, h + 0.15, z), Vector3(w + 0.4, 0.3, d + 0.4), c.darkened(0.35), 0.03)
-			m.box(Vector3(x + w * 0.3, h + 0.8, z), Vector3(2.4, 1.2, 1.8), Color("888e94"), 0.05)
-			m.look(0.15, 0.3)
-			for f in int(h / 3.2):
-				m.box(Vector3(x + w / 2.0, 1.9 + f * 3.2, z), Vector3(w - 1.6, 1.4, d + 0.08), Color("3d5266"), 0.0)
-				m.box(Vector3(x + w / 2.0, 1.9 + f * 3.2, z), Vector3(w + 0.08, 1.4, d - 1.6), Color("3d5266"), 0.0)
-			for f in int(h / 3.2): # who is still at work over there
-				for k in int((w - 2.0) / 2.2):
-					if r.randf() < 0.24:
-						for q in [-1.0, 1.0]:
-							_late.append(Transform3D(Basis.IDENTITY, Vector3(x + 1.6 + k * 2.2, 1.9 + f * 3.2, z + q * (d / 2.0 + 0.07))))
+			var h := 3.3 * (r.randi_range(2, 6) if side == 0 else r.randi_range(1, 3)) + 0.4 # in front they are low: nobody wants to look at a roof
+			var z: float = b.position.y - b.size.y / 2.0 - 26.0 - r.randf() * 14.0 if side == 0 else road_z + 29.0 + r.randf() * 12.0
+			var c: Color = walls[r.randi() % walls.size()]
+			var kind := r.randi() % 4
+			var seed_ := r.randf() * 90.0
+			_house(m, Vector3(x + w / 2.0, 0, z), Vector3(w, h, d), c, kind, seed_)
+			if h > 12.0 and side == 0 and r.randf() < 0.6: # a smaller part on top
+				_house(m, Vector3(x + w / 2.0, h, z), Vector3(w * 0.6, 3.3 * r.randi_range(1, 3), d * 0.62), c.lightened(0.08), 1 if kind == 0 else kind, seed_ + 3.0)
+			else: # what stands on a roof
+				for k in r.randi_range(1, 3):
+					var at := Vector3(x + w * r.randf_range(0.18, 0.8), h, z + d * r.randf_range(-0.28, 0.28))
+					match r.randi() % 3:
+						0: # a water tank
+							m.look(0.8).cylinder(at + Vector3(0, 1.0, 0), 0.9, 1.7, Color("8a6a4c"), 14)
+							m.turn(at + Vector3(0, 2.7, 0), [Vector2(1.0, 0.0), Vector2(0.0, 0.6)], Color("5d4a3a"), 14)
+							for q in 4:
+								m.rod(at + Vector3([-0.6, 0.6][q % 2], 0, [-0.6, 0.6][q / 2]), at + Vector3([-0.6, 0.6][q % 2], 1.05, [-0.6, 0.6][q / 2]), 0.07, Color("4a4f55"), 5)
+						1:
+							m.look(0.6, 0.25).box(at + Vector3(0, 0.65, 0), Vector3(2.4, 1.2, 1.7), Color("a9afb4"), 0.05)
+							m.look(0.8).cylinder(at + Vector3(0, 1.25, 0), 0.6, 0.06, Color("2c3238"), 16)
+						2: # the way up
+							m.look(0.85).box(at + Vector3(0, 1.3, 0), Vector3(2.6, 2.6, 2.2), c.darkened(0.12), 0.04)
+							m.look(0.6).box(at + Vector3(0.4, 1.0, 1.11), Vector3(0.9, 2.0, 0.04), Color("4a5058"), 0.01)
+			if kind != 3: # a roof over the entrance
+				m.look(0.6).box(Vector3(x + w / 2.0, 3.0, z + (d / 2.0 + 0.7) * (1.0 if side == 0 else -1.0)), Vector3(w * 0.3, 0.16, 1.4), [Color("8f3f34"), Color("2f5d57"), Color("35445a")][r.randi() % 3], 0.02)
 			x += w + r.randf_range(8.0, 22.0)
-	_light_up()
+	for k in 34: # towers in the haze
+		var a := lerpf(-0.35, PI + 0.35, k / 33.0) if k % 2 else -lerpf(0.25, PI - 0.25, k / 33.0)
+		var far := r.randf_range(190.0, 330.0)
+		var at := Vector3(b.get_center().x + cos(a) * (far + b.size.x * 0.5), 0, b.get_center().y - sin(a) * (far + b.size.y * 0.3))
+		var h := r.randf_range(22.0, 74.0)
+		var w := r.randf_range(15.0, 27.0)
+		var c: Color = [Color("8fa0ae"), Color("a9a59c"), Color("7d8c99"), Color("b6aa98")][r.randi() % 4]
+		var kind := [2, 1, 2, 0][r.randi() % 4] as int
+		_house(m, at, Vector3(w, h, w * r.randf_range(0.7, 1.1)), c, kind, k * 3.7)
+		if r.randf() < 0.6:
+			_house(m, at + Vector3(0, h, 0), Vector3(w * 0.62, h * 0.24, w * 0.55), c.lightened(0.06), kind, k * 5.1)
+		if r.randf() < 0.4:
+			m.look(0.5, 0.4).rod(at + Vector3(0, h, 0), at + Vector3(0, h * 1.24 + 13.0, 0), 0.35, Color("8f979e"), 6, 0.08)
 
-var _late := [] # lit windows of the neighbours
-var _lit: MultiMeshInstance3D
-
-## One bright pane for every window behind which somebody still works; seen only at night.
-func _light_up() -> void:
-	if _late.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var box := BoxMesh.new()
-	box.size = Vector3(1.7, 1.2, 0.04)
-	var glow := StandardMaterial3D.new()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.vertex_color_use_as_albedo = true
-	box.material = glow
-	mm.mesh = box
-	mm.instance_count = _late.size()
-	for i in _late.size():
-		mm.set_instance_transform(i, _late[i])
-		mm.set_instance_color(i, [Color("e8b66a"), Color("d99a55"), Color("b9c7d9"), Color("caa877")][i % 4].darkened((i % 7) * 0.05))
-	_lit = MultiMeshInstance3D.new()
-	_lit.multimesh = mm
-	_lit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_lit.visible = night > 0.55
-	_stuff.add_child(_lit)
-	_late = []
+## Hills where the land ends.
+static func _hills(m: Mold, mid: Vector2, c: Color) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 21
+	for k in 26:
+		var a := TAU * k / 26.0 + r.randf() * 0.15
+		var far := r.randf_range(620.0, 860.0)
+		var wide := r.randf_range(130.0, 230.0)
+		var high := r.randf_range(26.0, 84.0)
+		var at := Vector3(mid.x + cos(a) * far, -4.0, mid.y + sin(a) * far)
+		m.look(0.98).loft([[at, wide, wide * 0.7], [at + Vector3(0, high * 0.35, 0), wide * 0.78, wide * 0.56], [at + Vector3(8, high * 0.7, 0), wide * 0.48, wide * 0.34], [at + Vector3(12, high * 0.93, 4), wide * 0.2, wide * 0.15], [at + Vector3(12, high, 4), 0.0, 0.0]], c.darkened(r.randf() * 0.14), 18)
 
 static var _tree_sets := {}
 
@@ -551,29 +740,65 @@ static func _tree_mesh(k: int, how := "") -> ArrayMesh:
 					m.look(0.95).ball(Vector3(r.randf_range(-0.9, 0.9), 0.2, r.randf_range(-0.8, 0.8)), Vector3(r.randf_range(0.4, 1.1), r.randf_range(0.3, 0.8), r.randf_range(0.4, 0.9)), Color("b08a5e").darkened(r.randf() * 0.25), 9)
 			set_.append(m.mesh(Mats.all()))
 			continue
-		m.look(0.9).rod(Vector3.ZERO, Vector3(0.05, 1.9, 0), 0.16, Color("6b513c"), 10, 0.1)
-		if i < 3 and how in ["snow", "winter"]: # bare branches, with snow on them where it lies
-			for q in 15:
-				var a := TAU * q / 15.0 * 2.3
-				var from := Vector3(0.03, 1.1 + q * 0.13, 0)
-				var to := from + Vector3(cos(a) * r.randf_range(0.6, 1.3), r.randf_range(0.5, 1.2), sin(a) * r.randf_range(0.6, 1.3))
-				m.look(0.9).rod(from, to, 0.06, Color("6b513c"), 6, 0.015)
+		var bark := Color("6b5542") if i != 2 else Color("cfcac0")
+		var high := [1.7, 2.1, 2.2, 1.2][i] as float
+		m.look(0.9).turn(Vector3.ZERO, [Vector2(0.30, -0.05), Vector2(0.20, 0.12), Vector2(0.15, 0.5), Vector2(0.12, high)], bark, 10)
+		if i == 2: # a birch
+			for q in 9:
+				m.box(Vector3(cos(q * 2.4) * 0.12, 0.35 + q * 0.2, sin(q * 2.4) * 0.12), Vector3(0.09, 0.03, 0.09), Color("3b3835"), 0.01)
+		if i < 3:
+			var bare: bool = how in ["snow", "winter"]
+			var tips := []
+			var limbs := 6 if bare else 4
+			for q in limbs: # branches, and twigs on them
+				var a := TAU * q / limbs + r.randf() * 0.5
+				var from := Vector3(0, high * r.randf_range(0.72, 1.0), 0)
+				var to := from + Vector3(cos(a) * r.randf_range(0.7, 1.1), r.randf_range(0.9, 1.6), sin(a) * r.randf_range(0.7, 1.1))
+				m.look(0.9).rod(from, to, 0.075, bark, 6, 0.035)
+				if bare:
+					for z in 4:
+						var o := from.lerp(to, 0.45 + z * 0.18)
+						var e := o + Vector3(cos(a + r.randf_range(-1.3, 1.3)) * 0.6, r.randf_range(0.35, 0.8), sin(a + r.randf_range(-1.3, 1.3)) * 0.6)
+						m.rod(o, e, 0.030, bark, 5, 0.012)
+						for y in 2:
+							var u := o.lerp(e, 0.5 + y * 0.4)
+							m.rod(u, u + Vector3(r.randf_range(-0.35, 0.35), r.randf_range(0.15, 0.4), r.randf_range(-0.35, 0.35)), 0.013, bark, 4, 0.004)
+						tips.append(o.lerp(e, 0.6))
+			if bare:
+				m.rod(Vector3(0, high, 0), Vector3(0.05, high + 1.7, 0.04), 0.09, bark, 6, 0.02)
 				if how == "snow":
-					m.look(0.8).ball(from.lerp(to, 0.7) + Vector3(0, 0.05, 0), Vector3(0.24, 0.07, 0.2), Color("f3f7fa"), 7)
-		elif i < 3:
-			var c: Color = {"spring": [Color("6d9a4a"), Color("86ab52"), Color("e6b7c4")], "autumn": [Color("c08a3a"), Color("b85f36"), Color("a8783a")]}.get(how, [Color("4f7a3f"), Color("63893f"), Color("5a8246")])[i]
-			for q in 13:
-				var a := TAU * q / 13.0 * 2.1
-				var up := 1.9 + 2.0 * q / 13.0 + r.randf() * 0.3
-				var far := (1.05 - absf(up - 2.7) * 0.42) * r.randf_range(0.6, 1.0)
-				var s := r.randf_range(0.62, 0.95)
-				m.ball(Vector3(cos(a) * far, up, sin(a) * far), Vector3(s, s * 0.82, s), c.lightened(r.randf() * 0.1).darkened(r.randf() * 0.16), 12)
-			for q in 3:
-				m.rod(Vector3(0.03, 1.3 + q * 0.2, 0), Vector3(cos(q * 2.1) * 0.8, 2.3, sin(q * 2.1) * 0.8), 0.05, Color("6b513c"), 6, 0.02)
-		else: # a conifer
-			for q in 5:
-				m.turn(Vector3(0, 0.9 + q * 0.75, 0), [Vector2(1.35 - q * 0.24, 0.0), Vector2(0.05, 1.35)], Color("3f6b4a").lightened(q * 0.03) if how != "snow" else Color("dfe9ee").darkened(0.1 - q * 0.02), 11)
-				m.turn(Vector3(0, 0.9 + q * 0.75, 0), [Vector2(0.0, 0.12), Vector2(1.35 - q * 0.24, 0.0)], Color("31553a"), 11)
+					for q in tips:
+						m.look(0.8).ball(q + Vector3(0, 0.03, 0), Vector3(0.2, 0.05, 0.16), Color("f3f7fa"), 7)
+			else:
+				var c: Color = {"spring": [Color("6f9a4c"), Color("86a955"), Color("e2b4c2")], "autumn": [Color("bd8737"), Color("b05d38"), Color("c4a13f")]}.get(how, [Color("4f7a42"), Color("638746"), Color("7d9a55")])[i]
+				var parts := [[0.0, 0.95, 0.0, 1.10, 0.95, 60], [0.75, 0.5, 0.25, 0.78, 0.66, 30], [-0.65, 0.6, -0.4, 0.82, 0.68, 32], [0.1, 0.45, 0.80, 0.72, 0.62, 28], [-0.15, 0.55, -0.85, 0.70, 0.60, 26], [0.05, 1.65, 0.05, 0.78, 0.66, 30]]
+				if i == 1: # tall and narrow
+					parts = [[0.0, 0.5, 0.0, 0.82, 0.85, 40], [0.12, 1.4, 0.05, 0.86, 0.95, 46], [-0.05, 2.35, 0.0, 0.66, 0.90, 36], [0.05, 3.05, 0.0, 0.36, 0.60, 18]]
+				elif i == 2: # light and open
+					parts = [[0.0, 0.5, 0.0, 0.74, 0.80, 34], [0.35, 1.2, 0.2, 0.62, 0.70, 30], [-0.3, 1.5, -0.2, 0.62, 0.74, 30], [0.0, 2.1, 0.0, 0.52, 0.66, 26]]
+				for q in parts:
+					m.crown(Vector3(q[0], high + q[1], q[2]), Vector3(q[3], q[4], q[3]), c.darkened(r.randf() * 0.08), q[5], 0.86 if i < 2 else 0.66, i * 50 + q[5])
+		else: # a conifer: twigs in rings that hang a little
+			var c := Color("3d6647") if how != "snow" else Color("5e7f70")
+			m.look(0.9).rod(Vector3(0, high, 0), Vector3(0, 5.0, 0), 0.12, bark, 7, 0.02)
+			for q in 9:
+				var y := 0.75 + q * 0.50
+				var wide := 1.55 * (1.0 - q / 9.6)
+				m.on("leaf")
+				m.glow = 0.0
+				m.turn(Vector3(0, y - 0.05, 0), [Vector2(wide * 0.62, 0.0), Vector2(0.04, 0.95 - q * 0.03)], Color(c.darkened(0.45), 0.97), 9)
+				m.glow = 2.0
+				var many := maxi(5, 12 - q)
+				for z in many:
+					var a := TAU * z / many + q * 0.7 + r.randf() * 0.2
+					var out := Vector3(cos(a), 0, sin(a))
+					var side := Vector3(-out.z, 0, out.x) * wide * 0.44
+					var from := Vector3(0, y + 0.36 + r.randf() * 0.08, 0) + out * 0.04
+					var to := Vector3(0, y - 0.10 - r.randf() * 0.10, 0) + out * wide * r.randf_range(0.92, 1.12)
+					var tone := Color((c.lightened(r.randf() * 0.10) if how != "snow" or z % 3 == 0 else Color("e8f0f4")).darkened(0.06 * (z % 2)), 0.97)
+					m.quad([from - side, from + side, to + side, to - side], [(out * 0.6 + Vector3.UP).normalized()], tone, [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)])
+				m.glow = 0.0
+				m.on("solid")
 		set_.append(m.mesh(Mats.all()))
 	return set_[k]
 
@@ -610,6 +835,9 @@ func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionar
 				free = free and Vector2(t.origin.x - x, t.origin.z - z).length() > 4.5
 		if free and spots.reduce(func(s, l): return s + l.size(), 0) < 260:
 			add.call(x, z)
+	if terrain == "": # a row along the other side of the road
+		for k in int((b.size.x + 220.0) / 13.0):
+			spots[k % 2].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(0.8, 0.95)), Vector3(b.position.x - 110.0 + k * 13.0, 0, road_z + 12.2)))
 	for k in 4:
 		var n := MultiMeshInstance3D.new()
 		n.multimesh = MultiMesh.new()
@@ -620,30 +848,69 @@ func _trees(r: RandomNumberGenerator, b: Rect2i, road_z: float, taken: Dictionar
 			n.multimesh.set_instance_transform(i, spots[k][i])
 		_stuff.add_child(n)
 
-static func _car(m: Mold, c: Color) -> void:
-	m.look(0.25, 0.35)
-	m.box(Vector3(0, 0.52, 0), Vector3(1.78, 0.5, 4.3), c, 0.14)
-	m.look(0.1, 0.4).box(Vector3(0, 0.98, -0.25), Vector3(1.52, 0.56, 2.15), Color("1d252e"), 0.2)
-	m.look(0.25, 0.35).box(Vector3(0, 1.245, -0.28), Vector3(1.36, 0.06, 1.6), c, 0.03)
-	for x in [-0.78, 0.78]:
-		for z in [-1.35, 1.35]:
-			var keep := m.at
-			m.at = keep * Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(x + 0.11, 0.33, z))
-			m.look(0.9).cylinder(Vector3.ZERO, 0.33, 0.22, Color("17191c"), 16)
-			m.look(0.3, 0.8).cylinder(Vector3(0, -0.01, 0), 0.19, 0.24, Color("a5abb1"), 12)
-			m.at = keep
-		m.look(0.2, 0.0, 0.6).box(Vector3(x * 0.82, 0.6, 2.14), Vector3(0.34, 0.13, 0.05), Color("fff6dd"), 0.02)
-		m.look(0.2, 0.0, 0.5).box(Vector3(x * 0.82, 0.62, -2.14), Vector3(0.34, 0.11, 0.05), Color("d0342a"), 0.02)
+## A wheel that stands across x: tyre, rim and five spokes.
+static func _wheel(m: Mold, at: Vector3, r: float, w: float) -> void:
+	var keep := m.at
+	var out := signf(at.x)
+	m.at = keep * Transform3D(Basis(Vector3.FORWARD, PI / 2.0 * out), at)
+	m.look(0.92).turn(Vector3(0, -w / 2.0, 0), [Vector2(r * 0.6, 0.0), Vector2(r * 0.92, 0.0), Vector2(r, w * 0.18), Vector2(r, w * 0.82), Vector2(r * 0.92, w), Vector2(r * 0.62, w), Vector2(r * 0.60, w * 0.8)], Color("191b1e"), 20)
+	m.look(0.4, 0.6).cylinder(Vector3(0, -w / 2.0 + 0.02, 0), r * 0.62, w * 0.72, Color("33383e"), 18)
+	m.look(0.28, 0.85)
+	for k in 5:
+		var a := TAU * k / 5.0
+		m.rod(Vector3(0, w * 0.36, 0), Vector3(cos(a) * r * 0.58, w * 0.34, sin(a) * r * 0.58), r * 0.10, Color("c0c5ca"), 6, r * 0.07)
+	m.turn(Vector3(0, w * 0.30, 0), [Vector2(r * 0.54, 0.0), Vector2(r * 0.62, 0.0), Vector2(r * 0.62, w * 0.16), Vector2(r * 0.54, w * 0.16)], Color("c0c5ca"), 18)
+	m.cylinder(Vector3(0, w * 0.34, 0), r * 0.13, w * 0.12, Color("8d949b"), 10)
+	m.at = keep
 
-func _cars(r: RandomNumberGenerator, px: float, road_z: float, n: int, _b: Rect2i) -> void:
-	var m := Mold.new()
+## shape: 0 a saloon, 1 a small car, 2 a tall one.
+static func _car(m: Mold, c: Color, shape := 0) -> void:
+	var long := [2.18, 1.92, 2.12][shape] as float
+	var up := [0.0, 0.03, 0.12][shape] as float
+	var sq := 5.5
+	m.look(0.20, 0.35)
+	m.loft([[Vector3(0, 0.22 + up, 0), 0.0, 0.0], [Vector3(0, 0.23 + up, 0), 0.74, long - 0.16, 0.0, sq], [Vector3(0, 0.34 + up, 0), 0.86, long - 0.03, 0.0, sq], [Vector3(0, 0.52 + up, 0), 0.895, long, 0.0, sq], [Vector3(0, 0.68 + up, 0), 0.885, long - 0.04, 0.0, sq], [Vector3(0, 0.78 + up, 0), 0.83, long - 0.15, 0.0, 5.0], [Vector3(0, 0.83 + up, 0), 0.70, long - 0.36, 0.0, 4.0], [Vector3(0, 0.845 + up, 0), 0.0, 0.0]], c, 40)
+	var mid := [-0.22, -0.30, -0.42][shape] as float
+	var deep := [1.22, 1.22, 1.55][shape] as float
+	var top := [1.36, 1.42, 1.56][shape] as float
+	m.look(0.06, 0.45) # windows all around
+	m.loft([[Vector3(0, 0.78 + up, mid), 0.77, deep, 0.0, 4.5], [Vector3(0, 0.95 + up, mid), 0.745, deep - 0.16, 0.0, 4.5], [Vector3(0, top - 0.10, mid - 0.04), 0.635, deep - 0.46, 0.0, 4.5], [Vector3(0, top - 0.05, mid - 0.04), 0.60, deep - 0.52, 0.0, 4.5]], Color("121a22"), 36)
+	m.look(0.20, 0.35)
+	m.loft([[Vector3(0, top - 0.115, mid - 0.04), 0.60, deep - 0.52, 0.0, 4.5], [Vector3(0, top - 0.10, mid - 0.04), 0.648, deep - 0.44, 0.0, 4.5], [Vector3(0, top - 0.05, mid - 0.04), 0.625, deep - 0.48, 0.0, 4.5], [Vector3(0, top - 0.01, mid - 0.04), 0.50, deep - 0.64, 0.0, 4.0], [Vector3(0, top, mid - 0.04), 0.0, 0.0]], c, 36)
+	for s in [-1.0, 1.0]:
+		for q in [[deep - 0.10, deep - 0.52], [-deep + 0.10, -deep + 0.52], [0.02, 0.0]]: # what carries the roof
+			m.rod(Vector3(s * 0.735, 0.82 + up, mid + q[0]), Vector3(s * 0.62, top - 0.08, mid - 0.04 + q[1]), 0.030, c, 6)
+		for z in [long * 0.63, -long * 0.63]:
+			m.look(0.9)
+			var keep := m.at # the arch around the wheel
+			m.at = keep * Transform3D(Basis(Vector3.FORWARD, PI / 2.0 * s), Vector3(s * 0.70, 0.36 + up * 0.5, z))
+			m.cylinder(Vector3.ZERO, 0.42, 0.199, Color("101214"), 22)
+			m.at = keep
+			_wheel(m, Vector3(s * 0.81, 0.34 + up * 0.4, z), 0.34 + up * 0.35, 0.22)
+			m.look(0.20, 0.35)
+		m.look(0.6)
+		for z in [mid + deep * 0.66, mid + 0.02, mid - deep * 0.62]: # gaps of the doors
+			m.box(Vector3(s * 0.888, 0.55 + up, z), Vector3(0.014, 0.40, 0.010), Color("0d0f11"), 0.0)
+		for z in [mid + 0.18, mid - deep * 0.42]:
+			m.look(0.25, 0.8).box(Vector3(s * 0.897, 0.67 + up, z), Vector3(0.016, 0.022, 0.13), Color("c0c5ca"), 0.004)
+		m.look(0.25, 0.3).box(Vector3(s * 0.90, 0.93 + up, mid + deep * 0.62), Vector3(0.17, 0.11, 0.08), c, 0.03) # mirrors
+		m.look(0.15, 0.2, 0.55).box(Vector3(s * 0.62, 0.61 + up, long - 0.075), Vector3(0.36, 0.12, 0.10), Color("fff6dd"), 0.03)
+		m.look(0.2, 0.0, 0.45).box(Vector3(s * 0.62, 0.64 + up, -long + 0.07), Vector3(0.38, 0.10, 0.10), Color("d0342a"), 0.03)
+	m.look(0.6).box(Vector3(0, 0.42 + up, long - 0.022), Vector3(1.0, 0.20, 0.03), Color("14171a"), 0.01)
+	m.box(Vector3(0, 0.29 + up, 0), Vector3(1.60, 0.10, long * 2.0 - 0.10), Color("17191c"), 0.03)
+	for s in [-1.0, 1.0]:
+		m.look(0.7).box(Vector3(0, 0.46 + up, s * (long + 0.002)), Vector3(0.46, 0.10, 0.012), Color("f0f0ec"), 0.003)
+
+func _cars(r: RandomNumberGenerator, px: float, road_z: float, n: int) -> void:
+	var paint := [Color("c9ccd0"), Color("35506e"), Color("9c2f2a"), Color("2c3138"), Color("e0e2e4"), Color("4c6b57")]
 	for k in n:
 		if r.randf() < 0.78:
-			m.at = Transform3D(Basis(Vector3.UP, PI if r.randf() < 0.5 else 0.0), Vector3(px + k * 2.9 + 1.45, 0.03, road_z - 5.5))
-			_car(m, [Color("c9ccd0"), Color("35506e"), Color("9c2f2a"), Color("2c3138"), Color("e0e2e4"), Color("4c6b57")][r.randi() % 6])
-	var node := MeshInstance3D.new()
-	node.mesh = m.mesh(Mats.all())
-	_stuff.add_child(node)
+			var turned := PI if r.randf() < 0.5 else 0.0
+			var c: int = r.randi() % 6
+			var node := MeshInstance3D.new()
+			node.mesh = Traffic._mesh("parked %d %d" % [c, k % 3], func(m): _car(m, paint[c], k % 3))
+			node.transform = Transform3D(Basis(Vector3.UP, turned), Vector3(px + k * 2.9 + 1.45, 0.03, road_z - 5.5))
+			_fixed.add_child(node)
 
 func _lamps(c: Dictionary) -> void:
 	for l in lights:

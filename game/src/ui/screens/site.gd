@@ -666,10 +666,26 @@ static func _paint_look(c: Control, box: Rect2, part: String, k: String) -> void
 	match part:
 		"wall":
 			c.draw_rect(r, wall)
-			for y in range(0, int(r.size.y), 9):
-				c.draw_line(r.position + Vector2(0, y), r.position + Vector2(r.size.x, y), wall.darkened(0.28), 1.0)
-				for x in range((y / 9 % 2) * 11, int(r.size.x), 22):
-					c.draw_line(r.position + Vector2(x, y), r.position + Vector2(x, minf(y + 9, r.size.y)), wall.darkened(0.28), 1.0)
+			var line := wall.darkened(0.28) if wall.get_luminance() > 0.06 else wall.lightened(0.16)
+			match k:
+				"white": # plaster
+					for i in 40:
+						c.draw_circle(r.position + Vector2(absi(hash([k, i])) % int(r.size.x - 4) + 2, absi(hash([i, k])) % int(r.size.y - 4) + 2), 1.0 + i % 3, Color(line, 0.10), true, -1.0, true)
+				"wood", "dark": # boards and sheets that stand
+					var wide := 7 if k == "wood" else 15
+					for x in range(0, int(r.size.x), wide):
+						if k == "wood":
+							c.draw_rect(Rect2(r.position + Vector2(x, 0), Vector2(minf(wide, r.size.x - x), r.size.y)), wall.lightened(0.05 * (absi(hash(x)) % 3)).darkened(0.05 * (absi(hash(-x)) % 3)))
+						c.draw_line(r.position + Vector2(x, 0), r.position + Vector2(x, r.size.y), line, 1.0 if k == "wood" else 2.0)
+				"leaf":
+					for i in 120:
+						c.draw_circle(r.position + Vector2(absi(hash([k, i])) % int(r.size.x - 6) + 3, absi(hash([i, k])) % int(r.size.y - 6) + 3), 2.0 + i % 3, wall.darkened(0.08 * (i % 5)) if i % 3 else wall.lightened(0.16), true, -1.0, true)
+				_:
+					var stone: Vector2i = {"brick": Vector2i(13, 5), "sand": Vector2i(30, 14), "own": Vector2i(34, 19)}.get(k, Vector2i(22, 9))
+					for y in range(0, int(r.size.y), stone.y):
+						c.draw_line(r.position + Vector2(0, y), r.position + Vector2(r.size.x, y), line, 1.0)
+						for x in range(0 if k == "own" else (y / stone.y % 2) * stone.x / 2, int(r.size.x), stone.x):
+							c.draw_line(r.position + Vector2(x, y), r.position + Vector2(x, minf(y + stone.y, r.size.y)), line, 1.0)
 		"roof":
 			c.draw_rect(r, {"plain": Color("868b90"), "white": Color("d9dcdd"), "lawn": Color("5c8443"), "deck": Color("9c7350")}[k])
 			for i in 9:

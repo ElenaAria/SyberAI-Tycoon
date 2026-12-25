@@ -8,14 +8,30 @@ const LEAF := Color("5f9a4a")
 static func model(m: Mold, kind: String) -> bool:
 	match kind:
 		"y_tree":
-			m.look(0.9).cylinder(Vector3(0, 0.0, 0), 0.62, 0.12, Color("6b513c"), 20)
-			m.rod(Vector3(0, 0, 0), Vector3(0.04, 1.9, 0), 0.11, Color("7a5a3e"), 10, 0.08)
-			for q in [[0.0, 2.7, 0.0, 0.85], [0.55, 2.3, 0.2, 0.55], [-0.5, 2.4, -0.25, 0.6], [0.1, 2.35, 0.55, 0.5], [-0.1, 3.2, 0.1, 0.55]]:
-				m.look(0.85).ball(Vector3(q[0], q[1], q[2]), Vector3.ONE * q[3], LEAF.lightened(q[0] * 0.2 + 0.05), 12)
+			m.look(0.9).turn(Vector3.ZERO, [Vector2(0.66, 0.0), Vector2(0.62, 0.06), Vector2(0.0, 0.10)], Color("5b4634"), 20)
+			m.look(0.85).rod(Vector3(0, 0, 0), Vector3(0.05, 1.5, 0.02), 0.12, Color("7a5a3e"), 10, 0.075)
+			m.rod(Vector3(0.05, 1.45, 0.02), Vector3(0.35, 2.3, 0.15), 0.06, Color("7a5a3e"), 7, 0.03)
+			m.rod(Vector3(0.05, 1.45, 0.02), Vector3(-0.32, 2.4, -0.15), 0.06, Color("7a5a3e"), 7, 0.03)
+			for q in [[0.0, 2.75, 0.0, 0.85, 46], [0.55, 2.35, 0.2, 0.55, 24], [-0.52, 2.45, -0.25, 0.6, 26], [0.1, 2.35, 0.55, 0.5, 20], [-0.05, 3.25, 0.1, 0.55, 22]]:
+				m.crown(Vector3(q[0], q[1], q[2]), Vector3.ONE * q[3], LEAF.lightened(q[0] * 0.15 + 0.02), q[4], 0.62, int(q[4]) * 7)
 		"y_hedge":
-			m.look(0.95).box(Vector3(0, 0.45, 0), Vector3(2.9, 0.9, 0.7), Color("4c7d3c"), 0.16)
-			for k in 9:
-				m.ball(Vector3(-1.3 + k * 0.325, 0.88, sin(k * 2.1) * 0.12), Vector3(0.24, 0.12, 0.3), Color("5a8f47"), 8)
+			m.look(0.95).box(Vector3(0, 0.42, 0), Vector3(2.74, 0.82, 0.54), Color("2f5227"), 0.12)
+			m.on("leaf")
+			m.glow = 1.0
+			var r := RandomNumberGenerator.new()
+			r.seed = 12
+			for k in 210: # leaves on all its sides
+				var side := k % 5
+				var n: Vector3 = [Vector3.UP, Vector3.UP, Vector3.BACK, Vector3.FORWARD, Vector3.RIGHT if k % 2 else Vector3.LEFT][side]
+				var p := Vector3(r.randf_range(-1.38, 1.38), 0.84 if n.y > 0.5 else r.randf_range(0.08, 0.82), r.randf_range(-0.27, 0.27))
+				if absf(n.z) > 0.5: p.z = n.z * 0.28
+				if absf(n.x) > 0.5: p.x = n.x * 1.38
+				var lean := (n + Vector3(r.randf_range(-0.6, 0.6), r.randf_range(-0.2, 0.6), r.randf_range(-0.6, 0.6))).normalized()
+				var u := lean.cross(Vector3(0.3, 1.0, 0.2)).normalized().rotated(lean, r.randf() * TAU) * 0.17
+				var v := lean.cross(u)
+				m.quad([p - u - v, p + u - v, p + u + v, p - u + v], [n], Color(Color("5a8f47").darkened(r.randf() * 0.25 + (0.0 if n.y > 0.5 else 0.12)), 0.96), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)])
+			m.glow = 0.0
+			m.on("solid")
 		"y_bed":
 			m.look(0.9).box(Vector3(0, 0.16, 0), Vector3(1.9, 0.32, 0.9), Color("8d735d"), 0.03)
 			m.box(Vector3(0, 0.3, 0), Vector3(1.76, 0.06, 0.76), Color("4a3a2c"), 0.0)
@@ -136,13 +152,13 @@ static func on_roof(m: Mold, kind: String, cells: Dictionary, y: float, seed_: i
 		if kind == "lawn":
 			match r.randi() % 5:
 				0, 1:
-					m.look(0.95).ball(at + Vector3(0, 0.25, 0), Vector3(r.randf_range(0.35, 0.6), r.randf_range(0.3, 0.55), r.randf_range(0.35, 0.6)), LEAF.darkened(r.randf() * 0.25), 10)
+					m.crown(at + Vector3(0, 0.25, 0), Vector3(r.randf_range(0.35, 0.6), r.randf_range(0.3, 0.55), r.randf_range(0.35, 0.6)), LEAF.darkened(r.randf() * 0.25), 16, 0.45, r.randi() % 999, 0.05)
 				2:
 					for f in 7:
 						m.look(0.8).ball(at + Vector3(r.randf_range(-0.45, 0.45), 0.12, r.randf_range(-0.45, 0.45)), Vector3.ONE * 0.06, [Color("e0526a"), Color("f0b73f"), Color("f4f1ea")][f % 3], 6)
 				3:
 					m.look(0.9).rod(at, at + Vector3(0, 1.0, 0), 0.05, Color("7a5a3e"), 6)
-					m.ball(at + Vector3(0, 1.35, 0), Vector3.ONE * 0.5, LEAF.lightened(0.08), 11)
+					m.crown(at + Vector3(0, 1.35, 0), Vector3.ONE * 0.5, LEAF.lightened(0.05), 22, 0.5, r.randi() % 999, 0.1)
 				4:
 					m.look(0.85).box(at + Vector3(0, 0.2, 0), Vector3(1.3, 0.07, 0.4), Kit.WOOD, 0.01)
 					for x in [-0.5, 0.5]: m.box(at + Vector3(x, 0.09, 0), Vector3(0.08, 0.2, 0.36), Kit.DARK, 0.0)

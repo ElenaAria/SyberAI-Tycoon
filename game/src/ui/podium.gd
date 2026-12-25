@@ -305,8 +305,9 @@ func _bars(g: Dictionary) -> Array:
 func _people(fill: float) -> void:
 	var m := Mold.new() # somebody seen from behind
 	m.look(0.9)
-	m.box(Vector3(0, 0.75, 0), Vector3(0.52, 0.62, 0.3), Color.WHITE, 0.12)
-	m.ball(Vector3(0, 1.26, 0), Vector3(0.14, 0.18, 0.15), Color(0.42, 0.34, 0.3), 10)
+	m.loft([[Vector3(0, 0.44, 0), 0.20, 0.13, 0.0, 2.6], [Vector3(0, 0.70, 0), 0.205, 0.135, 0.0, 2.6], [Vector3(0, 0.90, 0), 0.245, 0.135, 0.0, 2.6], [Vector3(0, 1.00, -0.005), 0.225, 0.115, 0.0, 2.4], [Vector3(0, 1.06, -0.01), 0.12, 0.085], [Vector3(0, 1.085, -0.01), 0.07, 0.07]], Color.WHITE, 14)
+	m.loft([[Vector3(0, 1.05, -0.005), 0.058, 0.062], [Vector3(0, 1.13, 0), 0.056, 0.06], [Vector3(0, 1.17, -0.01), 0.088, 0.10], [Vector3(0, 1.26, -0.015), 0.112, 0.125], [Vector3(0, 1.33, -0.01), 0.108, 0.12]], Color(0.42, 0.31, 0.25), 14)
+	m.loft([[Vector3(0, 1.20, 0.022), 0.095, 0.092], [Vector3(0, 1.27, 0.016), 0.121, 0.132], [Vector3(0, 1.35, 0.006), 0.116, 0.128], [Vector3(0, 1.41, 0.0), 0.072, 0.08], [Vector3(0, 1.43, 0.0), 0.0, 0.0]], Color(0.10, 0.075, 0.06), 14)
 	var a: ArrayMesh = m.mesh(Mats.all())
 	var body := ArrayMesh.new()
 	var arrays := a.surface_get_arrays(0)

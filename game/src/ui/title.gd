@@ -44,6 +44,8 @@ static func demo() -> Dictionary:
 	var w := World.create({"name": "Demo", "seed": 77, "color": "e76624", "mark": 0})
 	w.infra.office = 2
 	w.campus = Campus.shell(2, 34, 8, 1)
+	while Energy.season(w.co.region, int(w.day)) != "summer" or Energy.weather(w.co.region, int(w.day)) != "clear": # a fine day in summer
+		w.day += 1
 	Campus.add_room(w.campus, "hall", 8, 20, 48, 2, 2, 1) # an upper floor over the offices
 	for k in 4:
 		Campus.stamp(w.campus, Build.BLUEPRINTS.office10, 8 + k * 12, 14, 0, 2, 1)

@@ -4,10 +4,12 @@ extends Node3D
 ## was bought, lamps along the street, and a crane while something is built.
 
 var on := true
+var land := Rect2i() # beside which it drives
 var _cars := []
 var _lamps := []
 var _spots := []
 var _lorry := {}
+var bus := {} # the bus of the town, while it is on the road
 var _wait := 0 # deliveries that are still on their way
 var _boxes := []
 var _crane := {}
@@ -23,7 +25,7 @@ static func _mesh(key: String, make: Callable) -> ArrayMesh:
 	if not _made.has(key):
 		var m := Mold.new()
 		make.call(m)
-		_made[key] = m.mesh(Mats.all())
+		_made[key] = m.light_mesh(Mats.all())
 	return _made[key]
 
 static func _van(m: Mold) -> void:
@@ -34,13 +36,13 @@ static func _van(m: Mold) -> void:
 	m.look(0.5).box(Vector3(0, 0.42, 0.2), Vector3(2.1, 0.25, 6.6), Color("22272e"), 0.04)
 	m.look(0.4, 0.1).box(Vector3(1.16, 1.9, -0.9), Vector3(0.02, 0.5, 3.4), Color("e67a2e"), 0.0)
 	m.box(Vector3(-1.16, 1.9, -0.9), Vector3(0.02, 0.5, 3.4), Color("e67a2e"), 0.0)
+	m.look(0.25, 0.8).box(Vector3(0, 1.75, -3.42), Vector3(0.04, 2.2, 0.02), Color("8d949b"), 0.0) # doors at the back
+	for q in 6:
+		m.look(0.4, 0.1).box(Vector3(0, 3.005, -3.1 + q * 0.88), Vector3(2.2, 0.03, 0.05), Color("d3d6d9"), 0.0)
 	for x in [-0.98, 0.98]:
+		m.look(0.4, 0.2).box(Vector3(x * 1.28, 1.75, 2.75), Vector3(0.10, 0.42, 0.18), Color("22272e"), 0.03)
 		for z in [-2.4, -1.2, 2.3]:
-			var keep := m.at
-			m.at = keep * Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(x + 0.13, 0.45, z))
-			m.look(0.9).cylinder(Vector3.ZERO, 0.45, 0.27, Color("17191c"), 16)
-			m.look(0.3, 0.8).cylinder(Vector3(0, -0.01, 0), 0.24, 0.29, Color("a5abb1"), 12)
-			m.at = keep
+			Surroundings._wheel(m, Vector3(x + 0.06 * signf(x), 0.45, z), 0.45, 0.29)
 		m.look(0.2, 0.0, 1.2).box(Vector3(x * 0.85, 0.72, 3.1), Vector3(0.36, 0.2, 0.05), Color("fff6dd"), 0.02)
 		m.look(0.2, 0.0, 0.7).box(Vector3(x * 0.95, 0.72, -3.4), Vector3(0.3, 0.2, 0.05), Color("d0342a"), 0.02)
 
@@ -89,6 +91,7 @@ func show_land(c: Dictionary) -> void:
 	if _lorry: _lorry.node.queue_free()
 	_lorry = {}
 	_drop_crane()
+	land = Campus.bounds(c)
 	on = not c.get("terrain", "") in Surroundings.CLOSED
 	if not on:
 		return
@@ -104,10 +107,11 @@ func show_land(c: Dictionary) -> void:
 	for k in 5:
 		var n := MeshInstance3D.new()
 		var col: Color = paint[k]
-		n.mesh = _mesh("car %d" % k, func(m): Surroundings._car(m, col))
+		n.mesh = _mesh("car %d" % k, func(m): Surroundings._car(m, col, k % 3))
 		add_child(n)
 		var right := k % 2 == 0
-		_cars.append({"node": n, "x": _rng.randf_range(_from, _to), "way": 1.0 if right else -1.0, "pace": _rng.randf_range(8.5, 12.5), "z": _road + (6.1 if right else 1.9)})
+		_cars.append({"node": n, "x": _rng.randf_range(_from, _to), "way": 1.0 if right else -1.0, "pace": _rng.randf_range(8.5, 12.5), "v": 9.0, "z": _road + (6.1 if right else 1.9)})
+		_cars[-1].x = _free(_cars[-1].x, _cars[-1].way, n)
 		_glow(n)
 		n.position = Vector3(_cars[-1].x, 0.03, _cars[-1].z)
 		n.rotation.y = PI / 2.0 * _cars[-1].way
@@ -217,14 +221,11 @@ func step(delta: float, pace: float, night: float) -> void:
 		l.visible = dark
 		l.light_energy = night * 3.4
 	for x in _cars:
-		x.x += x.way * x.pace * delta * minf(1.6, pace)
+		x.v = minf(move_toward(x.v, x.pace, delta * 5.0), room(x.x, x.way, 2.3, x.node) * 1.2) # they keep their distance
+		x.x += x.way * x.v * delta * minf(1.6, pace)
 		if x.x > _to and x.way > 0.0 or x.x < _from and x.way < 0.0: # far away, another one comes
-			x.x = _from if x.way > 0.0 else _to
+			x.x = _free(_from if x.way > 0.0 else _to, x.way, x.node)
 			x.pace = _rng.randf_range(8.5, 12.5)
-		# nobody drives into the lorry
-		var ahead: float = (_lorry.x - x.x) * x.way if _lorry and _lorry.state != "gone" and x.way < 0.0 else 99.0
-		if ahead > 0.0 and ahead < 11.0:
-			x.x -= x.way * x.pace * delta * minf(1.6, pace)
 		x.node.position = Vector3(x.x, 0.03, x.z)
 		x.node.rotation.y = PI / 2.0 * x.way
 		_beam(x.node, dark)
@@ -240,6 +241,29 @@ func step(delta: float, pace: float, night: float) -> void:
 		if _crane.left <= 0.0:
 			_drop_crane()
 
+## How many metres are free before something that drives there; half: from its middle to its front.
+func room(x: float, way: float, half: float, me: Node3D) -> float:
+	var out := 99.0
+	for c in _cars:
+		if c.node != me and c.way == way and (c.x - x) * way > 0.0:
+			out = minf(out, (c.x - x) * way - 2.3 - half)
+	if way < 0.0:
+		for big in [[_lorry, 3.7], [bus, 5.3]]:
+			if big[0] and big[0].node != me and big[0].x < x:
+				out = minf(out, x - big[0].x - big[1] - half)
+	return maxf(0.0, out - 1.5)
+
+## A place to begin where nobody is.
+func _free(x: float, way: float, me: Node3D) -> float:
+	var taken := _cars.filter(func(c): return c.node != me and c.way == way).map(func(c): return c.x)
+	for big in [_lorry, bus]:
+		if way < 0.0 and big and big.node != me:
+			taken.append(big.x)
+	for k in taken.size() * 2:
+		if taken.any(func(o): return absf(o - x) < 13.0):
+			x -= way * 13.0
+	return x
+
 func _beam(n: Node3D, dark: bool) -> void:
 	var l: SpotLight3D = n.get_meta("light")
 	l.visible = dark
@@ -254,11 +278,11 @@ func _drive(delta: float, dark: bool) -> void:
 		n.mesh = _mesh("van", _van)
 		add_child(n)
 		_glow(n)
-		_lorry = {"node": n, "x": _to, "state": "come", "left": 0.0}
+		_lorry = {"node": n, "x": _free(_to, -1.0, n), "state": "come", "left": 0.0}
 	var stop := _door + 5.0
 	match _lorry.state:
 		"come":
-			var v: float = clampf((_lorry.x - stop) * 1.1, 1.2, 13.0)
+			var v: float = minf(clampf((_lorry.x - stop) * 1.1, 1.2, 13.0), room(_lorry.x, -1.0, 3.7, _lorry.node) * 1.2)
 			_lorry.x -= v * delta
 			if _lorry.x <= stop + 0.05:
 				_lorry.state = "stand"
@@ -278,7 +302,7 @@ func _drive(delta: float, dark: bool) -> void:
 				_lorry.state = "go"
 				_lorry["v"] = 0.5
 		"go":
-			_lorry.v = minf(13.0, _lorry.v + delta * 4.5)
+			_lorry.v = minf(minf(13.0, _lorry.v + delta * 4.5), room(_lorry.x, -1.0, 3.7, _lorry.node) * 1.2)
 			_lorry.x -= _lorry.v * delta
 			if _boxes and _lorry.x < stop - 14.0:
 				for b in _boxes: b.queue_free() # carried inside

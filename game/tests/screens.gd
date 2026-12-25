@@ -61,6 +61,10 @@ func _ready() -> void:
 				if w.programs and w.programs[-1].log.size() > 12: break
 		if w.deployments: Hosting._fail(w, w.deployments[0])
 		if w.data_jobs.is_empty(): Data.begin(w, "clean", int(Data.usable(w)[0].id))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--season="): # the next fine days of that time of the year
+			while Energy.season(w.co.region, int(w.day)) != a.substr(9) or range(4).any(func(k): return Energy.weather(w.co.region, int(w.day) + k) != "clear"):
+				w.day += 1
 	if w.has("race"): w.race.told = "" # its window would lie on every picture
 	Game.w = w
 	Game.slot = "screens"
@@ -659,6 +663,8 @@ func _outside(app: App, w: Dictionary, name: String) -> void:
 		for d in app.world.town._drones: d.t = 7.0
 		for i in 60: await get_tree().process_frame
 		if app.world.town._bus: app.world.town._bus.x = app.world.town._stop + 6.0
+		for c in app.world.traffic._cars: # nobody stands where the bus was put
+			if c.way < 0.0: c.x = app.world.traffic._free(c.x, c.way, c.node)
 		for i in 330: await get_tree().process_frame
 		await _shot("%s-%s" % [name, x[0]])
 	Game.speed = 0
@@ -734,7 +740,8 @@ func _n_photo(app: App, w: Dictionary) -> void:
 	app.start_building()
 	app.world.builder.choose("print", "office4")
 	app.ui_state["prints"] = "own"
-	w.campus.blueprints.append(Share.floor_print(w.campus, 0, "Our house"))
+	var whole := Share.floor_print(w.campus, 0, "Our house")
+	if whole: w.campus.blueprints.append(whole) # some houses are too large for one print
 	app.world.builder.draft.blueprints = w.campus.blueprints
 	app.redraw()
 	await _shot("plans")

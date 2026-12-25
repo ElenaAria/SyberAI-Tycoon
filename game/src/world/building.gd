@@ -6,13 +6,13 @@ extends Node3D
 const HIGH := 2.7
 const LOW := 0.95
 const THICK := 0.16
-const CAP := Color("14171c")
+const CAP := Color("2c2d30")
 const FACADE := Color("77808f", 0.0)
 const FLOORS := {"carpet": 0.0, "stone": 1.0, "wood": 2.0, "tile": 3.0, "concrete": 4.0}
-const FLOOR_COLOR := {"living": Color("a8784f"), "cook": Color("b9b2a4"), "sleep": Color("7d8aa3"), "wash": Color("d3dfe2"), "museum": Color("9a6b45"), "office": Color("4f8f92"), "hall": Color("b07a5c"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("c7c9bd"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92"), "class": Color("7d8f6e"), "gym": Color("4f5a66")}
+const FLOOR_COLOR := {"living": Color("a8784f"), "cook": Color("b9b2a4"), "sleep": Color("7d8aa3"), "wash": Color("d3dfe2"), "museum": Color("9a6b45"), "office": Color("6b7680"), "hall": Color("c3b09a"), "meeting": Color("8f6243"), "break": Color("a9744c"), "exec": Color("6d4630"), "lab": Color("dfe6e8"), "server": Color("b9c0c4"), "store": Color("8c9095"), "workshop": Color("9a958a"), "guard": Color("5c6b80"), "noc": Color("36465c"), "plant": Color("a3adb1"), "power": Color("a39e92"), "class": Color("7d8f6e"), "gym": Color("4f5a66")}
 
 const STOREY := 3.0 # from one floor to the next
-const ROOF := Color("868b90")
+const ROOF := Color("95928c")
 
 var co := {} # the company that lives here: its colour and its name
 var campus := {}
@@ -220,7 +220,7 @@ func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 				if not _map.room.has(cell + up):
 					cells[cell] = true
 			m.on("floor")
-			m.glow = 2.0 if top == "deck" else 4.0
+			m.glow = 2.0 if top == "deck" else (4.0 if top == "white" else 7.0)
 			_tiles(m, cells, STOREY + 0.012, {"white": Color("d9dcdd"), "lawn": Color("5c8443"), "deck": Color("9c7350")}.get(top, ROOF))
 			if top in ["lawn", "deck"]:
 				m.glow = 0.0
@@ -239,7 +239,9 @@ func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 		var e: Vector4i = run[0]
 		var long: float = run[1]
 		var mid := Vector3(e.y + long / 2.0, STOREY + 0.17, e.w) if e.x == 0 else Vector3(e.y, STOREY + 0.17, e.w + long / 2.0)
-		m.box(mid, Vector3(long + THICK, 0.34, THICK + 0.05) if e.x == 0 else Vector3(THICK + 0.05, 0.34, long + THICK), Color("5d646d"), 0.0)
+		m.box(mid, Vector3(long + THICK, 0.34, THICK + 0.05) if e.x == 0 else Vector3(THICK + 0.05, 0.34, long + THICK), Color("6d747c"), 0.0)
+		m.look(0.45, 0.55).box(mid + Vector3(0, 0.185, 0), Vector3(long + THICK + 0.06, 0.035, THICK + 0.13) if e.x == 0 else Vector3(THICK + 0.13, 0.035, long + THICK + 0.06), Color("9aa2aa"), 0.0) # a sheet of metal on top
+		m.look(0.9)
 	for r in campus.rooms: # air conditioning and a skylight for larger rooms
 		if int(r.floor) != f or r.cells.size() < 24:
 			continue
@@ -255,10 +257,15 @@ func _roof(m: Mold, f: int, edges: Dictionary) -> void:
 				m.look(0.8).box(at + Vector3(0, 0.1, 0), Vector3(3.0, 0.2, 1.4), Color("5d646d"), 0.02)
 				m.look(0.12, 0.2).box(at + Vector3(0, 0.22, 0), Vector3(2.8, 0.06, 1.2), Color("6d93a8"), 0.02)
 			else:
-				m.look(0.6, 0.3).box(at + Vector3(0, 0.45, 0), Vector3(1.9, 0.8, 1.1), Color("b4babf"), 0.03)
-				m.look(0.8).cylinder(at + Vector3(-0.45, 0.85, 0), 0.36, 0.05, Color("2c3238"), 16)
-				m.cylinder(at + Vector3(0.45, 0.85, 0), 0.36, 0.05, Color("2c3238"), 16)
-				m.look(0.5, 0.5).box(at + Vector3(1.5, 0.14, 0.2), Vector3(1.2, 0.2, 0.24), Color("8f979e"), 0.02)
+				m.look(0.6, 0.25).box(at + Vector3(0, 0.47, 0), Vector3(1.9, 0.76, 1.1), Color("c3c8cc"), 0.03)
+				for x in [-0.75, 0.75]:
+					m.look(0.7).box(at + Vector3(x, 0.05, 0), Vector3(0.12, 0.1, 1.2), Color("4a4f55"), 0.01)
+				for k in 6: # slots at its side
+					for z in [-1.0, 1.0]:
+						m.look(0.7).box(at + Vector3(0, 0.24 + k * 0.085, z * 0.552), Vector3(1.6, 0.035, 0.01), Color("6d757c"), 0.0)
+				for x in [-0.45, 0.45]:
+					Works._fan(m, at + Vector3(x, 0.86, 0), 0.36, true)
+				m.look(0.5, 0.5).box(at + Vector3(1.5, 0.14, 0.2), Vector3(1.2, 0.2, 0.24), Color("a4acb3"), 0.02)
 
 ## Around the opening above stairs; open where people arrive.
 func _railing(m: Mold, i: Dictionary, f: int) -> void:

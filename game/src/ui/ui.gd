@@ -485,99 +485,113 @@ static func scroll(content: Control) -> ScrollContainer:
 static func score_color(v: float) -> Color:
 	return GOOD if v >= 60.0 else (AMBER if v >= 40.0 else BAD)
 
-## A small drawn portrait, the same for the same person every time.
+## A small drawn portrait, the same for the same person every time, and like their figure in the building.
 static func face(seed_: int, size := 40.0, wears := Color.TRANSPARENT) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(size, size)
 	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	c.draw.connect(func():
-		if Look.own(seed_):
-			_own_face(c, Look.unpack(seed_), size / 40.0, wears)
-			return
-		var r := RandomNumberGenerator.new()
-		r.seed = seed_ * 7919 + 13
-		var u: float = size / 40.0
-		var skin: Color = [Color("f3cfb3"), Color("e3b18c"), Color("c98d63"), Color("9a6440"), Color("6b4329")][r.randi() % 5]
-		var hair: Color = [Color("2a211d"), Color("5a3a22"), Color("a4672f"), Color("d8b46a"), Color("6d7478"), Color("8c3b26")][r.randi() % 6]
-		var shirt: Color = SERIES[r.randi() % 8].darkened(0.1)
-		if wears.a > 0.0:
-			shirt = wears
-		var style := r.randi() % 5
-		c.draw_circle(Vector2(20, 20) * u, 20 * u, Color.from_hsv(r.randf(), 0.13, 0.95), true, -1.0, true)
-		if style == 1 or style == 3:
-			c.draw_circle(Vector2(20, 20) * u, 11.5 * u, hair, true, -1.0, true)
-			c.draw_rect(Rect2(8.5 * u, 20 * u, 23 * u, 9 * u), hair)
-		var body_ := PackedVector2Array()
-		for i in 13:
-			var a := PI + PI * i / 12.0
-			body_.append(Vector2(20, 38) * u + Vector2(cos(a) * 13.0, sin(a) * 10.0) * u)
-		c.draw_colored_polygon(body_, shirt)
-		c.draw_rect(Rect2(17 * u, 24 * u, 6 * u, 7 * u), skin.darkened(0.08))
-		c.draw_circle(Vector2(20, 18.5) * u, 8.6 * u, skin, true, -1.0, true)
-		var cap := PackedVector2Array()
-		for i in 13:
-			var a := PI + PI * i / 12.0
-			cap.append(Vector2(20, 17) * u + Vector2(cos(a) * 9.2, sin(a) * (8.6 if style != 2 else 10.5)) * u)
-		if style != 4:
-			c.draw_colored_polygon(cap, hair)
-		c.draw_circle(Vector2(17, 20) * u, 1.1 * u, INK, true, -1.0, true)
-		c.draw_circle(Vector2(23, 20) * u, 1.1 * u, INK, true, -1.0, true)
-		if r.randi() % 4 == 0:
-			c.draw_arc(Vector2(17, 20) * u, 2.7 * u, 0, TAU, 16, INK, u, true)
-			c.draw_arc(Vector2(23, 20) * u, 2.7 * u, 0, TAU, 16, INK, u, true)
-		c.draw_arc(Vector2(20, 21.6) * u, 3.0 * u, 0.5, PI - 0.5, 8, INK, u, true))
+	c.draw.connect(func(): _portrait(c, Look.of(seed_), size / 40.0, wears))
 	return c
 
-## A face the player put together: the same colours, more kinds of hair, and a beard.
-static func _own_face(c: Control, d: Dictionary, u: float, wears: Color) -> void:
-	var skin: Color = [Color("f3cfb3"), Color("e3b18c"), Color("c98d63"), Color("9a6440"), Color("6b4329")][d.skin]
-	var hair: Color = [Color("2a211d"), Color("5a3a22"), Color("a4672f"), Color("d8b46a"), Color("6d7478"), Color("8c3b26")][d.hair]
-	var shirt: Color = wears if wears.a > 0.0 else SERIES[d.shirt].darkened(0.1)
-	c.draw_circle(Vector2(20, 20) * u, 20 * u, Color.from_hsv(d.shirt / 8.0, 0.13, 0.95), true, -1.0, true)
-	if d.cut == 1:
-		c.draw_circle(Vector2(20, 20) * u, 11.5 * u, hair, true, -1.0, true)
-		c.draw_rect(Rect2(8.5 * u, 20 * u, 23 * u, 9 * u), hair)
-	if d.cut == 2:
-		c.draw_circle(Vector2(20, 6.6) * u, 4.4 * u, hair, true, -1.0, true)
-	var body_ := PackedVector2Array()
-	for i in 13:
-		var a := PI + PI * i / 12.0
-		body_.append(Vector2(20, 38) * u + Vector2(cos(a) * 13.0, sin(a) * 10.0) * u)
-	c.draw_colored_polygon(body_, shirt)
-	c.draw_rect(Rect2(17 * u, 24 * u, 6 * u, 7 * u), skin.darkened(0.08))
-	c.draw_circle(Vector2(20, 18.5) * u, 8.6 * u, skin, true, -1.0, true)
+## Points of a part of an ellipse, from one angle to another; down: how much narrower it gets towards the chin.
+static func _bow(mid: Vector2, r: Vector2, from := 0.0, to := TAU, n := 24, down := 0.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in n + 1:
+		var a := lerpf(from, to, float(i) / n)
+		out.append(mid + Vector2(cos(a) * r.x * (1.0 - down * maxf(0.0, sin(a))), sin(a) * r.y))
+	return out
+
+## A filled shape with a soft edge.
+static func _patch(c: Control, points: PackedVector2Array, color: Color, u: float) -> void:
+	if points.size() < 3:
+		return
+	var p := PackedVector2Array()
+	for q in points:
+		if p.is_empty() or (p[-1] / u).distance_to(q) > 0.02:
+			p.append(q * u)
+	if p[0].distance_to(p[-1]) < 0.02 * u:
+		p.remove_at(p.size() - 1)
+	c.draw_colored_polygon(p, color)
+	p.append(p[0])
+	c.draw_polyline(p, color, 1.0, true)
+
+static var _bust := PackedVector2Array() # shoulders, cut off at the edge of the round picture
+
+static func _portrait(c: Control, d: Dictionary, u: float, wears: Color) -> void:
+	var skin: Color = [Color("f1cbad"), Color("e0ac85"), Color("c68a5f"), Color("95603c"), Color("68412a")][d.skin]
+	var hair: Color = [Color("2a211d"), Color("4d311e"), Color("8f5a2c"), Color("d0a85f"), Color("7b8186"), Color("7d3a27")][d.hair]
+	var shirt: Color = wears if wears.a > 0.0 else SERIES[d.shirt].darkened(0.12)
+	var line := skin.darkened(0.42)
+	var back := Color.from_hsv(d.tone, 0.20, 0.90)
+	var cut: int = d.cut
+	c.draw_circle(Vector2(20, 20) * u, 20 * u, back.darkened(0.16), true, -1.0, true)
+	c.draw_circle(Vector2(19.2, 18.0) * u, 16.6 * u, back, true, -1.0, true)
+	if cut == 1: # long hair falls behind the shoulders
+		_patch(c, _bow(Vector2(20, 18.5), Vector2(11.2, 11.0), PI, TAU) + PackedVector2Array([Vector2(31.4, 27), Vector2(29.8, 32.5), Vector2(10.2, 32.5), Vector2(8.6, 27)]), hair.darkened(0.28), u)
+	elif cut == 2:
+		c.draw_circle(Vector2(20, 6.2) * u, 4.3 * u, hair.darkened(0.1), true, -1.0, true)
+	if _bust.is_empty():
+		var body_ := PackedVector2Array([Vector2(3, 44)])
+		for i in 25:
+			var a := PI + PI * i / 24.0
+			body_.append(Vector2(20 + signf(cos(a)) * pow(absf(cos(a)), 0.72) * 14.5, 42.0 - pow(-sin(a), 0.62) * 12.6))
+		body_.append(Vector2(37, 44))
+		_bust = Geometry2D.intersect_polygons(body_, _bow(Vector2(20, 20), Vector2(19.9, 19.9), 0.0, TAU, 48))[0]
+	_patch(c, _bust, shirt, u)
+	_patch(c, PackedVector2Array([Vector2(15.6, 29.2), Vector2(24.4, 29.2), Vector2(20, 34.6)]), skin.darkened(0.10), u)
+	c.draw_polyline(PackedVector2Array([Vector2(15.0, 29.0) * u, Vector2(20, 35.0) * u, Vector2(25.0, 29.0) * u]), shirt.lightened(0.22), 1.5 * u, true)
+	_patch(c, PackedVector2Array([Vector2(16.7, 23), Vector2(23.3, 23), Vector2(23.9, 30.2), Vector2(20, 32.0), Vector2(16.1, 30.2)]), skin.darkened(0.10), u)
+	_patch(c, _bow(Vector2(20, 26.2), Vector2(4.2, 2.2), 0.0, PI, 10), skin.darkened(0.24), u) # shadow under the chin
+	if cut != 1:
+		for x in [11.7, 28.3]:
+			c.draw_circle(Vector2(x, 19.6) * u, 1.8 * u, skin.darkened(0.08), true, -1.0, true)
+	var head := _bow(Vector2(20, 18.4), Vector2(8.3 if d.wide else 7.9, 9.7), 0.0, TAU, 40, 0.13)
+	_patch(c, head, skin, u)
+	for x in [14.8, 25.2]:
+		c.draw_circle(Vector2(x, 21.8) * u, 1.9 * u, Color(0.86, 0.32, 0.26, 0.16), true, -1.0, true)
 	if d.beard:
-		var beard := PackedVector2Array()
-		for i in 13:
-			var a := PI * i / 12.0
-			beard.append(Vector2(20, 19.5) * u + Vector2(cos(a) * 8.4, sin(a) * 8.8) * u)
-		c.draw_colored_polygon(beard, hair.lerp(skin, 0.12))
-		c.draw_circle(Vector2(20, 19.2) * u, 6.3 * u, skin, true, -1.0, true)
-	var cap := PackedVector2Array()
-	for i in 13:
-		var a := PI + PI * i / 12.0
-		cap.append(Vector2(20, 17) * u + Vector2(cos(a) * 9.2, sin(a) * 8.6) * u)
-	match d.cut:
-		3:
-			for i in 8:
-				var a := PI + PI * i / 7.0
-				c.draw_circle(Vector2(20, 15.5) * u + Vector2(cos(a) * 8.0, sin(a) * 6.4) * u, 3.7 * u, hair, true, -1.0, true)
-		4:
-			c.draw_colored_polygon(cap, hair.lerp(skin, 0.45))
-		5:
-			c.draw_colored_polygon(cap, hair)
-			c.draw_circle(Vector2(25.5, 12.4) * u, 4.4 * u, hair, true, -1.0, true)
-		_:
-			c.draw_colored_polygon(cap, hair)
-	for x in [17.0, 23.0]:
-		c.draw_circle(Vector2(x, 20) * u, 1.1 * u, INK if skin.get_luminance() < 0.2 else Color("1d2229"), true, -1.0, true)
+		var low := _bow(Vector2(20, 18.6), Vector2(8.5, 10.0), 0.02 * PI, 0.98 * PI, 26, 0.13)
+		var up := _bow(Vector2(20, 19.0), Vector2(6.1, 3.4), 0.96 * PI, 0.04 * PI, 14)
+		_patch(c, low + up, hair.lerp(skin, 0.16), u)
+	var edge := PackedVector2Array() # where the hair begins on the forehead, from right to left
+	match cut:
+		1: edge = PackedVector2Array([Vector2(28.9, 27), Vector2(27.8, 20), Vector2(26.4, 15.6), Vector2(23.4, 12.4), Vector2(20, 10.6), Vector2(16.6, 12.4), Vector2(13.6, 15.6), Vector2(12.2, 20), Vector2(11.1, 27)])
+		2: edge = PackedVector2Array([Vector2(28.0, 17.4), Vector2(26.6, 14.0), Vector2(23.6, 11.8), Vector2(20, 11.0), Vector2(16.4, 11.8), Vector2(13.4, 14.0), Vector2(12.0, 17.4)])
+		5: edge = PackedVector2Array([Vector2(28.2, 18.4), Vector2(27.4, 15.2), Vector2(24.6, 14.6), Vector2(20.5, 13.6), Vector2(16.6, 11.8), Vector2(14.8, 11.0), Vector2(13.2, 14.2), Vector2(11.9, 18.2)])
+		_: edge = PackedVector2Array([Vector2(28.2, 18.6), Vector2(27.2, 15.0), Vector2(24.6, 13.2), Vector2(21.6, 13.4), Vector2(18.6, 12.7), Vector2(15.4, 13.2), Vector2(12.9, 15.0), Vector2(11.8, 18.6)])
+	var tone := hair.lerp(skin, 0.30) if cut == 4 else hair
+	var top := _bow(Vector2(20, 17.6), Vector2(9.0 if cut == 4 else 9.7, 9.6 if cut in [2, 4] else 11.2), PI, TAU, 26)
+	if cut == 1:
+		top = PackedVector2Array([Vector2(9.0, 27)]) + top + PackedVector2Array([Vector2(31.0, 27)])
+	if cut == 3:
+		for i in 11:
+			var a := PI * 0.96 + PI * 1.08 * i / 10.0
+			c.draw_circle(Vector2(20, 16.4) * u + Vector2(cos(a) * 8.6, sin(a) * 7.4) * u, (3.0 + 0.5 * (i % 2)) * u, tone.lightened(0.05 * (i % 2)), true, -1.0, true)
+	_patch(c, top + edge, tone, u)
+	if cut != 4: # light on the hair
+		c.draw_polyline(_scaled(_bow(Vector2(20, 17.4), Vector2(7.4, 8.2), PI * 1.18, PI * 1.52, 10), u), tone.lightened(0.24), 1.3 * u, true)
+	var ink := Color("1d2229") if skin.get_luminance() > 0.12 else Color("0c0e11")
+	var fine := u > 0.9 # small ones only get dots
+	for x in [16.6, 23.4]:
+		if fine:
+			_patch(c, _bow(Vector2(x, 19.4), Vector2(2.1, 1.45), 0.0, TAU, 14), Color("f4f2ee"), u)
+			c.draw_circle(Vector2(x, 19.45) * u, 1.25 * u, ink.lerp(hair, 0.25), true, -1.0, true)
+			c.draw_circle(Vector2(x + 0.45, 18.95) * u, 0.42 * u, Color.WHITE, true, -1.0, true)
+			c.draw_polyline(_scaled(_bow(Vector2(x, 19.6), Vector2(2.2, 1.7), PI * 1.08, PI * 1.92, 8), u), ink, 0.75 * u, true)
+		else:
+			c.draw_circle(Vector2(x, 19.5) * u, 1.25 * u, ink, true, -1.0, true)
+		c.draw_polyline(_scaled(_bow(Vector2(x, 18.0), Vector2(2.4, 1.7), PI * 1.15, PI * 1.85, 8), u), hair.darkened(0.25) if d.hair != 3 else hair.darkened(0.4), 0.95 * u, true)
 		if d.glasses == 1:
-			c.draw_arc(Vector2(x, 20) * u, 2.7 * u, 0, TAU, 16, Color("1d2229"), u, true)
+			c.draw_arc(Vector2(x, 19.5) * u, 2.95 * u, 0, TAU, 24, ink, 0.8 * u, true)
 		elif d.glasses == 2:
-			c.draw_rect(Rect2((x - 2.9) * u, 18.0 * u, 5.8 * u, 4.2 * u), Color("1d2229"), false, u)
+			c.draw_rect(Rect2((x - 2.95) * u, 17.4 * u, 5.9 * u, 4.4 * u), ink, false, 0.9 * u, true)
 	if d.glasses:
-		c.draw_line(Vector2(19.5, 19.8) * u, Vector2(20.5, 19.8) * u, Color("1d2229"), u)
-	c.draw_arc(Vector2(20, 21.6) * u, 3.0 * u, 0.5, PI - 0.5, 8, Color("1d2229"), u, true)
+		c.draw_line(Vector2(19.5, 19.2) * u, Vector2(20.5, 19.2) * u, ink, 0.8 * u, true)
+	c.draw_polyline(_scaled(PackedVector2Array([Vector2(20.2, 19.8), Vector2(20.9, 22.0), Vector2(19.6, 22.3)]), u), line.lerp(skin, 0.35), 0.75 * u, true)
+	c.draw_polyline(_scaled(_bow(Vector2(20, 22.9), Vector2(2.8, 1.9), 0.16 * PI, 0.84 * PI, 10), u), Color("8c3a35").lerp(line, 0.45) if not d.beard else Color("b0625a"), 1.0 * u, true)
+
+static func _scaled(p: PackedVector2Array, u: float) -> PackedVector2Array:
+	return Transform2D().scaled(Vector2.ONE * u) * p
 
 ## The company's mark: one of six shapes in its colour.
 static func draw_mark(c: CanvasItem, kind: int, color: Color, at: Vector2, s: float) -> void:

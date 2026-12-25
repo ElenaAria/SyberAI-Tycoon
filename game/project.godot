@@ -5,7 +5,7 @@ config_version=5
 
 config/name="SyberAI Tycoon"
 config/description="Build a small AI startup into a global AI company. A management simulation."
-config/version="0.16.0"
+config/version="0.17.0"
 run/main_scene="res://src/ui/main.tscn"
 config/use_custom_user_dir=true
 ; the folder keeps the first name of the game, so that nobody loses a company

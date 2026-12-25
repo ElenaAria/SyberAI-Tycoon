@@ -6,6 +6,10 @@ Built with Godot 4.8 and GDScript, with SQLite saves. English and Turkish.
 
 ![The building](docs/building.png)
 
+![Along the street](docs/street.png)
+
+![The people who work for you](docs/people.png)
+
 ![The menu](docs/menu.png)
 
 ![A new company](docs/new-company.png)
@@ -94,6 +98,7 @@ The `nothing_real` test fails the build if code for any of this appears.
 | Day and night | Days pass at every speed: lamps along the road, light in the windows, cars, a lorry that brings what was bought, and a crane where something is built |
 | Menu | A bar at the lower edge with the building and seven groups. A group opens its pages as cards, each with one figure from it, and tabs lead from one page to the others of its group. Red numbers say where something waits. Ctrl+K searches pages, people, models, products and rivals, and a right click keeps a page in the bar |
 | Camera | W A S D, the ground pulled along with the mouse, or the edge of the window; everything starts and stops softly |
+| Graphics | A sky with clouds, a town with lit windows at night, trees that sway, floors that reflect, and people with faces and clothes of their own. Everything is drawn by the game itself, without picture files. Settings has three levels; the lowest asks the least of the graphics card |
 | Photo mode | F puts everything else away. Choose the hour, the weather and the blur, save the picture, or watch the building grow from the first day like a film |
 | Tutorial | Seventeen steps from the first look around to the first paying customers. The thing to click glows, and a step ends when it is really done. Afterwards short tips appear when something new opens or goes wrong. It can be skipped, ended and started again |
 | Saves | One SQLite file per company, automatic backups, recovery from a damaged file. Games of all earlier versions open and go on; those of 0.1 and 0.2 get a building that holds what the company had |
@@ -154,7 +159,7 @@ The `nothing_real` test fails the build if code for any of this appears.
 
 ![A data centre](docs/datacentre.png)
 
-![Rain in spring, autumn, the arctic, the desert, a mine and the sea](docs/places.png)
+![A storm in spring, winter, the arctic, the desert, a mine and the sea](docs/places.png)
 
 ![Machines that need a repair](docs/repairs.png)
 
@@ -219,6 +224,7 @@ To work on the game, open `game/project.godot` with that Godot.
 | `tests/guide.tscn` | Finishes the tutorial by clicking only on what glows, then skips, leaves and restarts it. `--lang=`, `--size=` and `--scale=` as above |
 | `tests/typing.tscn` | Types into forms, then leaves the page, closes the dialog or lets time run: nothing may get lost. `--size=` and `--scale=` as above |
 | `tests/monkey.tscn` | A random player: presses any button, moves the mouse over the building with every tool, and fails on the first script error. `--open=<save>`, `--seed=` and `--seconds=` choose the company, the luck and the time |
+| `tests/gallery.tscn` | Pictures of the 3D world from the same places every time, with the time the graphics card needs: `--shots=<folder>`, `--open=<save>`, `--season=`, `--quality=`, `--only=far,street,people,things` |
 | `tests/screens.tscn` | Opens every screen; `--shots=<folder>` takes pictures, `--day=`, `--start=<year>`, `--lang=`, `--size=` and `--open=<save>` choose what to show, `--world` shows only the 3D world, `--estate` a company with everything from tenants to the stock exchange, `--next` the last race, robots, the arena and the rest of versions 0.12 and 0.13 (`--only=race,looks` for some of it), `--weather` storms, snow and the unusual places, `--pages` only the pages and `--long` the lower parts of long pages |
 | `tests/balance.tscn` | Lets a test player run a company for years: `--seed=`, `--years=`, `--expert`, `--modern`, `--casual`, `--idle`, `--level=`, `--focus=`, `--start=<year>`, `--alone` |
 | `tests/speed.tscn` | How long each system takes per day in a very large company |

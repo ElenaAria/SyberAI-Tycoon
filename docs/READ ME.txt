@@ -1,4 +1,4 @@
-SYBERAI TYCOON 0.16.0
+SYBERAI TYCOON 0.17.0
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
@@ -27,6 +27,10 @@ Decisions  Now and then a window asks for one. Time stands still while it
 Photos     F puts everything else away: choose the hour and the weather,
            take a picture, or watch your building grow like a film.
            Pictures are kept in your folder Pictures, SyberAI Tycoon.
+
+Graphics   Settings, Graphics: High, Medium or Low. Choose a lower level
+           if the game doesn't run smoothly. Hold the right mouse button
+           and move it to look along the street and up to the sky.
 
 Plans      Build, Blueprints, "Your own, and from friends": a plan can
            be copied as a code, sent to a friend, and taken over there.

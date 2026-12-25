@@ -26,6 +26,23 @@ static func unpack(n: int) -> Dictionary:
 		n /= 10
 	return d
 
+## Everything about how somebody looks, for the portrait and the figure in the building alike.
+static func of(n: int) -> Dictionary:
+	var r := RandomNumberGenerator.new()
+	r.seed = n * 7919 + 13
+	var d := {"skin": r.randi() % 5, "hair": r.randi() % 6, "shirt": r.randi() % 8}
+	d["cut"] = [[0, 5], [1, 1], [2, 0], [1, 3], [4, 4]][r.randi() % 5][r.randi() % 2]
+	d["wide"] = r.randf() < 0.55 or d.cut == 4
+	d["tone"] = r.randf()
+	d["glasses"] = 1 + r.randi() % 2 if r.randi() % 4 == 0 else 0
+	d["beard"] = 1 if d.cut == 4 or d.wide and d.cut in [0, 5] and r.randi() % 4 == 0 else 0
+	if own(n):
+		d.merge(unpack(n), true)
+		d.tone = d.shirt / 8.0
+		if d.cut == 4:
+			d.beard = 1
+	return d
+
 ## Something to begin with.
 static func any(r: int) -> Dictionary:
 	var d := {}
