@@ -80,7 +80,11 @@ var _eye := []
 # ---------- what is remembered ----------
 
 static func state(w: Dictionary) -> Dictionary:
-	return w.get_or_add("guide", {"on": false, "step": 0, "seen": [], "base": {}})
+	var g: Dictionary = w.get_or_add("guide", {"on": false, "step": 0, "seen": [], "base": {}})
+	if g.on and g.base.is_empty(): # switched on in a company that never had the tutorial: it gets the tips
+		g.base = base(w)
+		g.step = STEPS.size()
+	return g
 
 static func base(w: Dictionary) -> Dictionary:
 	return {"staff": w.staff.size(), "items": w.campus.items.size(), "topics": w.rnd.done.size(), "sets": w.datasets.size()}

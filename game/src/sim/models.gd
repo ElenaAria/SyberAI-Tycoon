@@ -47,7 +47,11 @@ static func size_of(params: float) -> String:
 	return "frontier"
 
 static func params_open(w: Dictionary, params: float) -> bool:
-	return Rnd.size_open(w, size_of(params)) and (rel(params) <= 700.0 or int(w.co.stage) >= 5) and rel(params) >= 0.08
+	return Rnd.size_open(w, size_of(params)) and (rel(params) <= 700.0 or int(w.co.stage) >= 5) and not tiny(params)
+
+## A size from years ago that nobody would train today.
+static func tiny(params: float) -> bool:
+	return rel(params) < 0.08
 
 static func label_params(params: float) -> String:
 	if params >= 1000.0:
@@ -104,19 +108,45 @@ static func _latest(w: Dictionary, name: String) -> Array:
 			minor = int(v[1])
 	return [major, minor]
 
-## The version numbers a new model may carry: {number: what it promises}
-static func versions(w: Dictionary, parent: Dictionary) -> Dictionary:
+## What a version number promises: need = points more than the family's best so
+## far, low = the least capability, fame = trust won when kept, loss when broken.
+const STEPS := {
+	"first": {"text": "First attempt: nobody expects much"},
+	"early": {"text": "Early version for testers: faults are forgiven"},
+	"preview": {"text": "Preview: it should be useful", "need": 0.0, "low": 14.0, "fame": 1.0, "loss": 1.2},
+	"nearly": {"text": "Nearly finished: only small faults are forgiven", "need": 0.0, "low": 17.0, "fame": 1.6, "loss": 2.0},
+	"small": {"text": "Small update"},
+	"larger": {"text": "Larger update: it should be clearly better", "need": 1.5, "low": 14.0, "fame": 1.0, "loss": 1.2},
+	"big": {"text": "Big update: customers should notice it on the first day", "need": 2.5, "low": 16.0, "fame": 1.6, "loss": 2.0},
+	"release": {"text": "Full release: customers expect a finished model", "need": 4.0, "low": 20.0, "fame": 2.5, "loss": 3.0},
+	"generation": {"text": "New generation: customers expect a big step", "need": 4.0, "low": 20.0, "fame": 2.5, "loss": 3.0},
+	"beyond": {"text": "New generation and a half: customers expect even more", "need": 5.5, "low": 22.0, "fame": 3.2, "loss": 3.8},
+	"leap": {"text": "Skips a generation: customers expect something they have never seen", "need": 7.5, "low": 25.0, "fame": 4.0, "loss": 4.8},
+}
+
+## The version numbers a new model may carry: {number: which of the steps it is}
+static func steps(w: Dictionary, parent: Dictionary) -> Dictionary:
 	if parent.is_empty():
-		return {"0.1": "First attempt: nobody expects much", "0.5": "Preview: it should be useful", "1.0": "Full release: customers expect a finished model"}
+		return {"0.1": "first", "0.3": "early", "0.5": "preview", "0.9": "nearly", "1.0": "release"}
 	var v := _latest(w, parent.name)
-	var out := {"%d.%d" % [v[0], v[1] + 1]: "Small update"}
-	if int(v[1]) < 5:
-		out["%d.5" % v[0]] = "Larger update: it should be clearly better"
-	out["%d.0" % (v[0] + 1)] = "Full release: customers expect a finished model" if int(v[0]) == 0 else "New generation: customers expect a big step"
+	var major := int(v[0])
+	var minor := int(v[1])
+	var larger := (int(minor / 5.0) + 1) * 5
+	if larger == minor + 1:
+		larger += 5
+	return {"%d.%d" % [major, minor + 1]: "small", "%d.%d" % [major, larger]: "larger", "%d.%d" % [major, 9 if minor < 4 else larger + 5]: "big",
+		"%d.0" % (major + 1): "release" if major == 0 else "generation", "%d.5" % (major + 1): "beyond", "%d.0" % (major + 2): "leap"}
+
+## {number: what it promises}
+static func versions(w: Dictionary, parent: Dictionary) -> Dictionary:
+	var out := steps(w, parent)
+	for k in out:
+		out[k] = STEPS[out[k]].text
 	return out
 
 static func default_version(w: Dictionary, parent: Dictionary, same_size: bool) -> String:
-	return versions(w, parent).keys()[0 if parent.is_empty() or same_size else -1]
+	var all := steps(w, parent)
+	return all.keys()[0] if parent.is_empty() or same_size else "%d.0" % (int(_latest(w, parent.name)[0]) + 1)
 
 # ---------- designs ----------
 
@@ -204,10 +234,40 @@ static func option_open(w: Dictionary, table: Dictionary, id: Variant) -> bool:
 	var x: Dictionary = table[id]
 	return int(x.get("stage", 0)) <= int(w.co.stage) and Era.open(x) and (not x.has("topic") or w.rnd.done.has(x.topic))
 
+## An architecture whose time is over: no new model starts with it.
+static func outdated(arch: String) -> bool:
+	return Era.year >= Ai.ARCHS[arch].get("until", 9999.0)
+
+## The part of a design the company can't build; "". What a model already is
+## stays open to it: old models can be improved, they only fall behind.
+static func closed_part(w: Dictionary, d: Dictionary) -> String:
+	var own: Dictionary = {} if Ai.METHODS[d.method].new else Rnd.model(w, int(d.parent))
+	for x in [["arch", Ai.ARCHS, "That architecture needs a research topic or a later company stage first."], ["category", Ai.CATEGORIES, "That kind of model needs a later time or company stage."], ["context", Ai.CONTEXTS, "A context that long needs a research topic first."], ["quant", Ai.QUANTS, "That quantisation needs a research topic first."]]:
+		if option_open(w, x[1], d[x[0]]) or own.get(x[0]) == d[x[0]]:
+			continue
+		if x[0] == "arch" and outdated(d.arch):
+			return "That architecture is out of date. Choose a newer one."
+		return x[2]
+	return ""
+
+## The same model built again from the beginning with today's usual architecture, in a size of today.
+static func renewed(w: Dictionary, d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	out.method = "pretrain"
+	out.arch = usual_arch(w)
+	if tiny(out.params):
+		out.params = usual_params("small")
+	out.version = ""
+	out.sets = best_sets(w, out)
+	advise(w, out)
+	return out
+
 ## What stops a design; "" when it can start.
 static func problem(w: Dictionary, d: Dictionary) -> String:
 	if not Ai.CATEGORIES.has(d.category) or not Ai.ARCHS.has(d.arch) or not Ai.METHODS.has(d.method) or not Ai.CONTEXTS.has(d.context) or not Ai.QUANTS.has(d.quant) or not C.SEGMENTS.has(d.focus):
 		return "Choose a size, a data plan and a market."
+	if tiny(d.params):
+		return "That size belongs to the past: it's too small for today. Build the model again in a larger one."
 	if not params_open(w, d.params):
 		return "Your company can't train models of that size yet."
 	if not Staff.covered(w, "ml"):
@@ -216,9 +276,9 @@ static func problem(w: Dictionary, d: Dictionary) -> String:
 		return "The team can't run more programmes at the same time."
 	if not method_open(w, d.method):
 		return "That training method needs a research topic first."
-	for x in [[Ai.ARCHS, d.arch], [Ai.CATEGORIES, d.category], [Ai.CONTEXTS, d.context], [Ai.QUANTS, d.quant]]:
-		if not option_open(w, x[0], x[1]):
-			return "That design isn't open to your company yet."
+	var body := closed_part(w, d)
+	if body != "":
+		return body
 	if rel(d.params) > Ai.CATEGORIES[d.category].get("max", 1e9):
 		return "A small efficient model can't have that many parameters."
 	var parent := Rnd.model(w, int(d.parent))
@@ -467,8 +527,9 @@ static func begin(w: Dictionary, d: Dictionary) -> String:
 		var x := Data.find(w, id)
 		x.used = int(x.used) + 1
 		sets.append({"id": id, "name": x.name, "version": x.version, "tokens": x.tokens, "quality": Data.quality(x), "licence": x.licence})
+	var step: String = steps(w, parent).get(d.version, "")
 	w.programs.append({"id": World.id(w), "name": d.name, "version": d.version, "size": size_of(d.params), "plan": d.get("plan", ""), "focus": d.focus, "parent": int(d.parent), "stage": "building", "work": e.work, "work_done": 0.0, "compute": e.compute, "compute_done": 0.0, "eval": 0.0,
-		"started": w.day, "setbacks": 0, "team": Staff.members(w, "ml").map(func(x): return x.id), "design": d, "sets": sets, "blend": e.blend, "tb": e.tb, "goal": e.capability, "gap": e.gap, "paused": false, "budget_left": d.budget, "penalty": 0.0, "eased": false,
+		"started": w.day, "setbacks": 0, "team": Staff.members(w, "ml").map(func(x): return x.id), "design": d, "step": step, "sets": sets, "blend": e.blend, "tb": e.tb, "goal": e.capability, "gap": e.gap, "paused": false, "budget_left": d.budget, "penalty": 0.0, "eased": false,
 		"cost": {"data": d.get("data_cost", 0.0), "computing": 0.0, "people": 0.0, "budget": 0.0}, "log": [], "use": 0.0, "vram": e.vram_need, "use_sum": 0.0, "train_days": 0, "speed": 0.0, "cu": 0.0, "cut": 0.0})
 	World.news(w, "models", "Work started on {model} {version}.", {"model": d.name, "version": d.version})
 	return ""
@@ -635,12 +696,12 @@ static func _finish(w: Dictionary, p: Dictionary) -> void:
 	World.fame(w, clampf(1.0 + (cap - best + 25.0) * 0.12, 0.5, 6.0) * (1.0 if calm == 1.0 else 0.3))
 	World.news(w, "models", "{model} {version} passed evaluation with a capability of {n}.", {"model": p.name, "version": p.version, "n": roundi(cap)})
 	World.timeline(w, "{model} {version} passed evaluation with a capability of {n}.", {"model": p.name, "version": p.version, "n": roundi(cap)})
-	_promise(w, m, before)
+	_promise(w, m, before, p.get("step", ""))
 	test(w, int(m.id), "internal")
 	Progress.award(w, "first_model")
 	if cap > best:
 		Progress.award(w, "best_model")
-	if m.version == "1.0":
+	if int(m.version.split(".")[0]) >= 1:
 		Progress.award(w, "v1")
 	if earlier.size() >= 4:
 		Progress.award(w, "family")
@@ -652,24 +713,22 @@ static func _finish_quality(e: Dictionary, p: Dictionary) -> float:
 	return clampf(38.0 + e.blend.quality * 0.6 - e.settings.sum * 4.0 - p.cut * 3.0 - int(p.setbacks) * 1.5 + minf(4.0, p.design.budget / budget_unit(p.design) * 3.0), 1.0, 99.0)
 
 ## A version number is a promise. Keeping it earns attention; breaking it costs trust.
-static func _promise(w: Dictionary, m: Dictionary, before: float) -> void:
-	var v: PackedStringArray = m.version.split(".")
-	var need := 0.0
-	if v[1] == "0":
-		need = 4.0 if before > 0.0 else 0.0
-	elif v[1] == "5":
-		need = 1.5 if before > 0.0 else 0.0
-	else:
+## step: which of the STEPS the number was; a programme from an older save doesn't know.
+static func _promise(w: Dictionary, m: Dictionary, before: float, step := "") -> void:
+	if step == "":
+		step = {"0": "generation", "5": "larger"}.get(m.version.split(".")[1], "small")
+	var x: Dictionary = STEPS[step]
+	if not x.has("need"):
 		return
+	var need: float = x.need if before > 0.0 else 0.0
 	var vars := {"model": m.name, "version": m.version}
-	var low: float = {"0": 20.0, "5": 14.0}[v[1]]
-	if m.capability - before >= need and m.capability >= low:
-		World.fame(w, 2.5 if v[1] == "0" else 1.0)
+	if m.capability - before >= need and m.capability >= x.low:
+		World.fame(w, x.fame)
 		for p in Products.live(w):
 			p.awareness = minf(1.0, p.awareness + 0.02)
 		World.news(w, "models", "{model} {version} keeps what its number promises, and people talk about it.", vars)
 	else:
-		World.fame(w, -3.0 if v[1] == "0" else -1.2)
+		World.fame(w, -x.loss)
 		m.rep = 40.0
 		World.news(w, "alert", "Customers expected more from a version called {model} {version}.", vars)
 

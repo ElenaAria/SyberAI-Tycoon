@@ -175,9 +175,16 @@ static func design(app: App, w: Dictionary) -> Control:
 	var versions := Models.versions(w, parent)
 	if not versions.has(d.version):
 		d.version = Models.default_version(w, parent, not m.new or parent.is_empty() or Models.same(parent.get("params", 0.0), d.params))
-	what.append(Ui.row([Ui.field("Version", Ui.pick(_keys(versions), d.version, func(k): d.version = k; again.call()), versions[d.version]), Ui.field("Made for", Ui.pick(_markets(w), d.focus, func(k): d.focus = k; again.call()), "The market it should suit best.")], 14))
+	what.append(Ui.row([Ui.field("Version", Ui.pick(_named(versions), d.version, func(k): d.version = k; again.call()), versions[d.version]), Ui.field("Made for", Ui.pick(_markets(w), d.focus, func(k): d.focus = k; again.call()), "The market it should suit best.")], 14))
 	if fixed:
 		what.append(Ui.soft("{category}. An improved version keeps the kind, the size and the architecture.", {"category": "=" + Ai.CATEGORIES[d.category].name}, 13))
+		if Models.outdated(d.arch) or Models.tiny(d.params):
+			var anew := Models.renewed(w, d)
+			var facts := {"old": "=" + Ai.ARCHS[d.arch].name, "new": "=" + Ai.ARCHS[anew.arch].name, "size": Models.label_params(d.params), "more": Models.label_params(anew.params), "n": T.dec(Models.evaluate(w, anew).capability, 1)}
+			what.append(Ui.para("{size} parameters: a size of the past, too small for today. Built again with {more} parameters as {new}, this model would reach about {n}." if Models.tiny(d.params) else "{old}: a design of the past that falls further behind every year. Built again as {new}, this model would reach about {n}.", facts, 14, Ui.AMBER))
+			what.append(Ui.row([Ui.button("Build it again in a size of today" if Models.tiny(d.params) else "Build it again with the new architecture", func():
+				d.merge(anew, true)
+				again.call())]))
 	else:
 		what.append(Ui.field("Kind of model", Ui.pick(_open(w, Ai.CATEGORIES, d.category), d.category, func(k):
 			d.category = k
@@ -231,6 +238,9 @@ static func design(app: App, w: Dictionary) -> Control:
 			if not parent.is_empty() and not Ai.METHODS[k].new:
 				for x in ["category", "params", "arch", "context"]: d[x] = parent.get(x, d[x])
 				d.langs = parent.get("langs", d.langs).duplicate()
+			elif Ai.METHODS[k].new:
+				if Models.outdated(d.arch): d.arch = Models.usual_arch(w)
+				if Models.tiny(d.params): d.params = Models.usual_params("small")
 			d.version = ""
 			d.sets = Models.best_sets(w, d)
 			Models.advise(w, d)
@@ -307,10 +317,11 @@ static func _right(s: String, size: int, color: Color, font: Font = null) -> Lab
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	return l
 
-static func _keys(d: Dictionary) -> Dictionary:
+## Version numbers with what they are in a word or two: "0.13: Small update"
+static func _named(d: Dictionary) -> Dictionary:
 	var out := {}
 	for k in d:
-		out[k] = k
+		out[k] = "%s: %s" % [k, T.t(d[k]).get_slice(":", 0)]
 	return out
 
 static func _numbers(list: Array) -> Dictionary:

@@ -10,6 +10,10 @@ $out = Join-Path $root "build\SyberAI-Tycoon"
 $work = Join-Path ([IO.Path]::GetTempPath()) "aics-build-$PID"
 if (-not (Test-Path $godot)) { throw "Godot 4.8 is missing: see README.md, 'Building'." }
 New-Item -ItemType Directory -Force $work, $out | Out-Null
+function Assert-Closed { # a running game keeps its files: replacing them would break it
+  if (Get-Process "SyberAI-Tycoon" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $out "SyberAI-Tycoon.exe") }) { throw "The game is open. Save, close it and build again." }
+}
+Assert-Closed
 function Start-Godot([string]$name, [string]$arguments) {
   $p = Start-Process $godot "--path `"$game`" $arguments" -PassThru -NoNewWindow -RedirectStandardOutput "$work\$name.txt" -RedirectStandardError "$work\$name.err.txt"
   $null = $p.Handle # keeps the exit code readable
@@ -36,6 +40,14 @@ if (-not $SkipTests) {
     New-Item -ItemType Directory -Force "$work\$t" | Out-Null
     $jobs += [pscustomobject]@{ Name = $t; Process = (Start-Godot $t "--headless res://tests/run.tscn -- --part=$t `"--data-dir=$work\$t`"") }
   }
+  # random players: whatever they press, no script may fail (a failing script can close the built game)
+  $n = 0
+  foreach ($save in "v9-day-1500", "v7-day-1101", "v5-day-1200", "") {
+    $n++
+    while (@($jobs | Where-Object { -not $_.Process.HasExited }).Count -ge $most) { Start-Sleep -Milliseconds 100 }
+    $open = if ($save) { "`"--open=$game\tests\old-saves\$save.db`"" } else { "" }
+    $jobs += [pscustomobject]@{ Name = "monkey$n"; Process = (Start-Godot "monkey$n" "--headless res://tests/monkey.tscn -- $open --seed=$n --seconds=30 `"--data-dir=$work\monkey$n`"") }
+  }
   foreach ($j in $jobs) {
     $j.Process.WaitForExit()
     $ok = $j.Process.ExitCode -eq 0
@@ -44,6 +56,7 @@ if (-not $SkipTests) {
   }
   if ($bad) { throw "$bad test parts failed; nothing was built." }
 }
+Assert-Closed
 $e = Start-Godot "export" "--headless --export-release `"Windows x64`" `"$out\SyberAI-Tycoon.exe`""
 $e.WaitForExit()
 if ($e.ExitCode -ne 0) { Get-Content "$work\export.err.txt"; throw "The export failed." }

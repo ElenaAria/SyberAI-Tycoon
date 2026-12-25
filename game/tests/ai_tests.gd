@@ -268,6 +268,29 @@ static func design(t: Node) -> void:
 		var y: Dictionary = d.duplicate(true)
 		y.merge(x, true)
 		t.ok(Models.problem(w, y) != "", "refused: %s" % x)
+	# a model from the past can still be improved, but nobody starts with its architecture any more
+	learn(w, ["deep"])
+	var old := make(t, w, {"arch": "basic"})
+	old.arch = "rnn"
+	var year := Era.year
+	Era.year = 2023.25
+	var next := Models.design(w, old)
+	next.focus = d.focus
+	t.ok(next.method == "continued" and Models.problem(w, next) == "", "an old architecture doesn't lock its models: " + Models.problem(w, next))
+	var start: Dictionary = next.duplicate(true)
+	start.method = "pretrain"
+	t.ok(Models.problem(w, start) == "That architecture is out of date. Choose a newer one.", "but nothing new starts with it, and the reason is named")
+	var anew := Models.renewed(w, next)
+	anew.version = Models.default_version(w, old, true)
+	t.ok(Models.problem(w, anew) == "" and anew.arch == "tuned" and int(anew.parent) == int(old.id), "the team can build it again with today's: " + Models.problem(w, anew))
+	t.ok(Models.evaluate(w, anew).capability > Models.evaluate(w, next).capability + 5.0, "which makes it clearly better")
+	var speck: Dictionary = next.duplicate(true)
+	speck.params = Ai.PARAMS[0]
+	t.ok(Models.problem(w, speck).begins_with("That size belongs to the past"), "a tiny size is called too small, not too large: " + Models.problem(w, speck))
+	var grown := Models.renewed(w, speck)
+	grown.version = Models.default_version(w, old, true)
+	t.ok(Models.problem(w, grown) == "" and grown.params > speck.params, "and can be built again in a size of today: " + Models.problem(w, grown))
+	Era.year = year
 	t.ok(Models.size_of(3.0) == "small" and Models.size_of(120.0) == "large", "sizes have names")
 	for i in range(Ai.PARAMS.find(0.1) + 1, Ai.PARAMS.size()):
 		t.ok(Models.at_size(Ai.PARAMS[i], "compute") > Models.at_size(Ai.PARAMS[i - 1], "compute") and Models.at_size(Ai.PARAMS[i], "base") > Models.at_size(Ai.PARAMS[i - 1], "base"), "a larger size is larger in every way")
@@ -408,7 +431,7 @@ static func versions(t: Node) -> void:
 	Infra.set_cloud(w, 200.0)
 	learn(w, ["tokenizers", "finetune", "instruct", "adapters"])
 	Infra.buy_storage(w, 100.0)
-	t.ok(Models.versions(w, {}).keys() == ["0.1", "0.5", "1.0"], "a first version is 0.1, 0.5 or 1.0")
+	t.ok(Models.versions(w, {}).keys() == ["0.1", "0.3", "0.5", "0.9", "1.0"], "a first version is anything from 0.1 to 1.0")
 	var numbers := []
 	var m := make(t, w, {"name": "Aile", "version": "0.1"})
 	numbers.append(m.version)
@@ -431,6 +454,21 @@ static func versions(t: Node) -> void:
 	weak.version = "4.0"
 	Models._promise(w, weak, m.capability)
 	t.ok(w.co.reputation < rep and weak.rep < 50.0, "a big number without a big step disappoints")
+	# there is always a choice, in rising order, and every number says what it promises
+	for x in [["0.1", ["0.2", "0.5", "0.9", "1.0", "1.5", "2.0"]], ["0.4", ["0.5", "0.10", "0.15", "1.0", "1.5", "2.0"]], ["0.9", ["0.10", "0.15", "0.20", "1.0", "1.5", "2.0"]], ["0.12", ["0.13", "0.15", "0.20", "1.0", "1.5", "2.0"]], ["0.14", ["0.15", "0.20", "0.25", "1.0", "1.5", "2.0"]], ["2.5", ["2.6", "2.10", "2.15", "3.0", "3.5", "4.0"]]]:
+		var kin := {"models": [{"name": "Dal", "version": x[0]}], "programs": []}
+		t.ok(Models.steps(kin, {"name": "Dal"}).keys() == x[1], "after %s come %s" % [x[0], Models.steps(kin, {"name": "Dal"}).keys()])
+		t.ok(Models.steps(kin, {"name": "Dal"}).values()[0] == "small" and Models.versions(kin, {"name": "Dal"}).values().all(func(v): return v.length() > 5), "the first is a small update")
+	# a bolder number asks for more and earns more
+	var trust := func(step: String, more: float) -> float:
+		var co: Dictionary = w.duplicate(true)
+		co.co.reputation = 40.0
+		var one: Dictionary = m.duplicate(true)
+		one.capability = 40.0 + more
+		Models._promise(co, one, 40.0, step)
+		return co.co.reputation - 40.0
+	t.ok(trust.call("small", 0.0) == 0.0 and trust.call("larger", 2.0) > 0.0 and trust.call("big", 2.0) < 0.0, "a small update promises nothing, a big one does")
+	t.ok(trust.call("leap", 8.0) > trust.call("generation", 8.0) and trust.call("leap", 5.0) < trust.call("generation", 1.0), "skipping a generation is the greatest gamble")
 	var old: Dictionary = Models.family(w, "Aile")[1]
 	t.ok(Rnd.retire(w, int(old.id)) == "" and old.retired, "an old version is retired")
 

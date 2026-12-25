@@ -107,7 +107,7 @@ func dirty() -> bool:
 
 func choose(tool_: String, option_ := "") -> void:
 	tool = tool_
-	option = option_
+	option = "wall" if tool_ == "looks" and option_ == "" else option_
 	rot = 0
 	_drag = false
 	_hold = 0
@@ -243,13 +243,31 @@ func _spot(p: Vector2, kind: String, turn: int) -> Vector2i:
 	var s := Campus.size_of(kind, turn)
 	return Vector2i(roundi(g.x - s.x / 2.0), roundi(g.y - s.y / 2.0))
 
+## The tool as it works now. One that needs a thing works only with a thing in
+## the hand: a shelf may be open with nothing taken from it yet, and a blueprint
+## may be gone after an undo.
+func hand() -> String:
+	var ready_ := true
+	match tool:
+		"room": ready_ = Build.ROOMS.has(option)
+		"hole": ready_ = Build.HOLES.has(option)
+		"item": ready_ = Build.ITEMS.has(option)
+		"print": ready_ = Build.BLUEPRINTS.has(option) or (option.is_valid_int() and int(option) >= 0 and int(option) < draft.get("blueprints", []).size())
+	return tool if ready_ else "select"
+
 ## Choosing, with nothing in the hand: the land itself can be pulled along.
 func empty_handed() -> bool:
-	return tool == "select" and _hold == 0
+	return hand() == "select" and _hold == 0
 
 func press(p: Vector2, down: bool) -> void:
 	_last = p
-	match tool:
+	if not _ground(p).is_finite(): # the pointer is in the sky: nothing begins there, and what was pulled along is let go
+		if not down:
+			_drag = false
+			_hold = 0
+			_clear()
+		return
+	match hand():
 		"select":
 			if down:
 				var g := _ground(p)
@@ -372,7 +390,7 @@ func point(p: Vector2) -> void:
 	m.on("film")
 	var good := true
 	var g := _ground(p)
-	match tool:
+	match hand():
 		"select":
 			if _hold and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 				var i := Campus.item(draft, _hold)
@@ -503,7 +521,7 @@ func key(e: InputEventKey) -> bool:
 	match e.keycode:
 		KEY_R:
 			rot = (rot + 1) % 4
-			if tool == "select" and view.chosen.kind == "item" and not _drag:
+			if hand() == "select" and view.chosen.kind == "item" and not _drag:
 				turn_chosen()
 			else:
 				point(_last)

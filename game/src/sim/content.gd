@@ -341,7 +341,7 @@ const ACHIEVEMENTS := {
 	"autonomy": {"name": "Trust earned", "text": "Unlock advisory intelligence."},
 	"unicorn": {"name": "Nine zeros", "text": "Reach a valuation of one billion credits."},
 	"data_v2": {"name": "Spring cleaning", "text": "Improve a dataset in the studio."},
-	"v1": {"name": "One point oh", "text": "Release version 1.0 of a model family."},
+	"v1": {"name": "One point oh", "text": "Release version 1.0 or later of a model family."},
 	"family": {"name": "Family tree", "text": "Release five versions of one model family."},
 	"cluster": {"name": "Humming racks", "text": "Own one hundred graphics cards."},
 	"site": {"name": "A building full of light", "text": "Open your own machine hall or data centre."},

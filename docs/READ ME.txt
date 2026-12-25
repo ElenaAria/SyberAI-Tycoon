@@ -1,4 +1,4 @@
-SYBERAI TYCOON 0.13.1
+SYBERAI TYCOON 0.13.2
 ====================
 
 Start      Extract the .zip first, then open SyberAI-Tycoon.exe.
